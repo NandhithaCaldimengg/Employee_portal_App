@@ -23,6 +23,8 @@ import { leaveAPI } from '../../services/api';
 import CommonHeader from '../../components/CommonHeader';
 import CommonFooter from '../../components/CommonFooter';
 import * as XLSX from 'xlsx';
+import { Picker } from '@react-native-picker/picker';
+const PickerItem = Picker.Item as any;
 
 const { width } = Dimensions.get('window');
 
@@ -83,13 +85,13 @@ const LeaveSummaryScreen = () => {
   const [selectedLeaveType, setSelectedLeaveType] = useState('all');
   const [selectedLocation, setSelectedLocation] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
-  
+
   const [isFilterApplied, setIsFilterApplied] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([]);
   const [actionLoading, setActionLoading] = useState<Record<string, string>>({});
-  
+
   // Modal states
   const [showYearPicker, setShowYearPicker] = useState(false);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
@@ -105,7 +107,7 @@ const LeaveSummaryScreen = () => {
   const [editDates, setEditDates] = useState({ startDate: '', endDate: '' });
 
   const years = Array.from({ length: 6 }, (_, i) => currentYear - i);
-  
+
   const months = [
     { value: 1, name: 'January' },
     { value: 2, name: 'February' },
@@ -148,10 +150,10 @@ const LeaveSummaryScreen = () => {
         id: l._id,
         employeeName: l.employeeName || l.name || '',
         employeeId: l.employeeId || '',
-        leaveType: l.leaveType === 'CL' ? 'Casual Leave' : 
-                  l.leaveType === 'SL' ? 'Sick Leave' : 
-                  l.leaveType === 'PL' ? 'Privilege Leave' : 
-                  l.leaveType === 'REGIONAL_HOLIDAY' ? `Regional Holiday${l.regionalHolidayName ? ` - ${l.regionalHolidayName}` : ''}` : l.leaveType,
+        leaveType: l.leaveType === 'CL' ? 'Casual Leave' :
+          l.leaveType === 'SL' ? 'Sick Leave' :
+            l.leaveType === 'PL' ? 'Privilege Leave' :
+              l.leaveType === 'REGIONAL_HOLIDAY' ? `Regional Holiday${l.regionalHolidayName ? ` - ${l.regionalHolidayName}` : ''}` : l.leaveType,
         startDateRaw: l.startDate,
         endDateRaw: l.endDate,
         fromDate: new Date(l.startDate).toLocaleDateString('en-IN'),
@@ -252,9 +254,9 @@ const LeaveSummaryScreen = () => {
   const handleEdit = (item: LeaveApplication) => {
     setSelectedApplication(item);
     setEditReason(item.leaveType);
-    setEditDates({ 
-      startDate: item.startDateRaw.split('T')[0], 
-      endDate: item.endDateRaw.split('T')[0] 
+    setEditDates({
+      startDate: item.startDateRaw.split('T')[0],
+      endDate: item.endDateRaw.split('T')[0]
     });
     setShowEditModal(true);
   };
@@ -303,7 +305,7 @@ const LeaveSummaryScreen = () => {
       setActionLoading(prev => ({ ...prev, [id]: 'approve' }));
       const res = await leaveAPI.updateStatus(id, 'Approved');
       const updated = res.data;
-      setLeaveApplications(prev => 
+      setLeaveApplications(prev =>
         prev.map(a => a.id === id ? { ...a, status: updated.status } : a)
       );
       Alert.alert('Success', 'Leave approved successfully');
@@ -323,7 +325,7 @@ const LeaveSummaryScreen = () => {
       setActionLoading(prev => ({ ...prev, [id]: 'reject' }));
       const res = await leaveAPI.updateStatus(id, 'Rejected');
       const updated = res.data;
-      setLeaveApplications(prev => 
+      setLeaveApplications(prev =>
         prev.map(a => a.id === id ? { ...a, status: updated.status } : a)
       );
       Alert.alert('Success', 'Leave rejected successfully');
@@ -341,10 +343,10 @@ const LeaveSummaryScreen = () => {
   // Fixed Excel Download Function
   const handleDownloadExcel = async () => {
     setShowDownloadOptions(false);
-    
+
     try {
       const selectedMonthName = months.find(m => m.value === selectedMonth)?.name || 'All';
-      
+
       // Prepare data for Excel
       const data = filteredApplications.map((app, index) => ({
         'S.No': index + 1,
@@ -361,7 +363,7 @@ const LeaveSummaryScreen = () => {
       // Create workbook and worksheet
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.json_to_sheet(data);
-      
+
       // Set column widths
       const colWidths = [
         { wch: 5 },   // S.No
@@ -375,16 +377,16 @@ const LeaveSummaryScreen = () => {
         { wch: 12 }   // Status
       ];
       ws['!cols'] = colWidths;
-      
+
       XLSX.utils.book_append_sheet(wb, ws, 'Leave Summary');
-      
+
       // Generate Excel file as base64
       const wbout = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-      
+
       // Create file path with timestamp to avoid conflicts
       const timestamp = new Date().getTime();
       const fileName = `Leave_Summary_${selectedMonthName}_${selectedYear}_${timestamp}.xlsx`;
-      
+
       // Use appropriate directory based on platform
       let filePath = '';
       if (Platform.OS === 'android') {
@@ -392,22 +394,22 @@ const LeaveSummaryScreen = () => {
       } else {
         filePath = `${RNFS.DocumentDirectoryPath}/${fileName}`;
       }
-      
+
       // Write file
       await RNFS.writeFile(filePath, wbout, 'base64');
-      
+
       // Check if file exists
       const fileExists = await RNFS.exists(filePath);
       if (!fileExists) {
         throw new Error('File was not created');
       }
-      
+
       // Share options
       try {
-          await FileViewer.open(filePath, { showOpenWithDialog: true });
-        } catch (e) {
-          Alert.alert('Error', 'No app found to open this file. Please install a viewer.');
-        }
+        await FileViewer.open(filePath, { showOpenWithDialog: true });
+      } catch (e) {
+        Alert.alert('Error', 'No app found to open this file. Please install a viewer.');
+      }
     } catch (error: any) {
       console.error('Error in text download:', error);
       if (error.message && error.message.includes('User did not share')) {
@@ -461,77 +463,37 @@ const LeaveSummaryScreen = () => {
             {/* Year Filter */}
             <View style={{ marginBottom: 20 }}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 8 }}>YEAR</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row' }}>
-                  <TouchableOpacity
-                    onPress={() => setSelectedYear('all')}
-                    style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 10,
-                      borderRadius: 20,
-                      marginRight: 8,
-                      backgroundColor: selectedYear === 'all' ? COLORS.primary : COLORS.filterBg,
-                      borderWidth: 1,
-                      borderColor: selectedYear === 'all' ? COLORS.primary : COLORS.border,
-                    }}>
-                    <Text style={{ color: selectedYear === 'all' ? COLORS.white : COLORS.textPrimary }}>All</Text>
-                  </TouchableOpacity>
+              <View style={{ backgroundColor: COLORS.filterBg, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' }}>
+                <Picker
+                  selectedValue={selectedYear}
+                  onValueChange={(value) => setSelectedYear(value)}
+                  style={{ height: 50, width: '100%', color: COLORS.textPrimary }}
+                  dropdownIconColor={COLORS.primary}
+                >
+                  <PickerItem label="All" value="all" />
                   {years.map(year => (
-                    <TouchableOpacity
-                      key={year}
-                      onPress={() => setSelectedYear(year)}
-                      style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 10,
-                        borderRadius: 20,
-                        marginRight: 8,
-                        backgroundColor: selectedYear === year ? COLORS.primary : COLORS.filterBg,
-                        borderWidth: 1,
-                        borderColor: selectedYear === year ? COLORS.primary : COLORS.border,
-                      }}>
-                      <Text style={{ color: selectedYear === year ? COLORS.white : COLORS.textPrimary }}>{year}</Text>
-                    </TouchableOpacity>
+                    <PickerItem key={year} label={year.toString()} value={year} />
                   ))}
-                </View>
-              </ScrollView>
+                </Picker>
+              </View>
             </View>
 
             {/* Month Filter */}
             <View style={{ marginBottom: 20 }}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 8 }}>MONTH</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row' }}>
-                  <TouchableOpacity
-                    onPress={() => setSelectedMonth('all')}
-                    style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 10,
-                      borderRadius: 20,
-                      marginRight: 8,
-                      backgroundColor: selectedMonth === 'all' ? COLORS.primary : COLORS.filterBg,
-                      borderWidth: 1,
-                      borderColor: selectedMonth === 'all' ? COLORS.primary : COLORS.border,
-                    }}>
-                    <Text style={{ color: selectedMonth === 'all' ? COLORS.white : COLORS.textPrimary }}>All</Text>
-                  </TouchableOpacity>
+              <View style={{ backgroundColor: COLORS.filterBg, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' }}>
+                <Picker
+                  selectedValue={selectedMonth}
+                  onValueChange={(value) => setSelectedMonth(value)}
+                  style={{ height: 50, width: '100%', color: COLORS.textPrimary }}
+                  dropdownIconColor={COLORS.primary}
+                >
+                  <PickerItem label="All" value="all" />
                   {months.map(month => (
-                    <TouchableOpacity
-                      key={month.value}
-                      onPress={() => setSelectedMonth(month.value)}
-                      style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 10,
-                        borderRadius: 20,
-                        marginRight: 8,
-                        backgroundColor: selectedMonth === month.value ? COLORS.primary : COLORS.filterBg,
-                        borderWidth: 1,
-                        borderColor: selectedMonth === month.value ? COLORS.primary : COLORS.border,
-                      }}>
-                      <Text style={{ color: selectedMonth === month.value ? COLORS.white : COLORS.textPrimary }}>{month.name}</Text>
-                    </TouchableOpacity>
+                    <PickerItem key={month.value} label={month.name} value={month.value} />
                   ))}
-                </View>
-              </ScrollView>
+                </Picker>
+              </View>
             </View>
 
             {/* Employee ID Filter */}
@@ -569,115 +531,55 @@ const LeaveSummaryScreen = () => {
             {/* Leave Type Filter */}
             <View style={{ marginBottom: 20 }}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 8 }}>LEAVE TYPE</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row' }}>
-                  <TouchableOpacity
-                    onPress={() => setSelectedLeaveType('all')}
-                    style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 10,
-                      borderRadius: 20,
-                      marginRight: 8,
-                      backgroundColor: selectedLeaveType === 'all' ? COLORS.primary : COLORS.filterBg,
-                      borderWidth: 1,
-                      borderColor: selectedLeaveType === 'all' ? COLORS.primary : COLORS.border,
-                    }}>
-                    <Text style={{ color: selectedLeaveType === 'all' ? COLORS.white : COLORS.textPrimary }}>All</Text>
-                  </TouchableOpacity>
+              <View style={{ backgroundColor: COLORS.filterBg, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' }}>
+                <Picker
+                  selectedValue={selectedLeaveType}
+                  onValueChange={(value) => setSelectedLeaveType(value)}
+                  style={{ height: 50, width: '100%', color: COLORS.textPrimary }}
+                  dropdownIconColor={COLORS.primary}
+                >
+                  <PickerItem label="All" value="all" />
                   {leaveTypes.map(type => (
-                    <TouchableOpacity
-                      key={type}
-                      onPress={() => setSelectedLeaveType(type)}
-                      style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 10,
-                        borderRadius: 20,
-                        marginRight: 8,
-                        backgroundColor: selectedLeaveType === type ? COLORS.primary : COLORS.filterBg,
-                        borderWidth: 1,
-                        borderColor: selectedLeaveType === type ? COLORS.primary : COLORS.border,
-                      }}>
-                      <Text style={{ color: selectedLeaveType === type ? COLORS.white : COLORS.textPrimary }}>{type}</Text>
-                    </TouchableOpacity>
+                    <PickerItem key={type} label={type} value={type} />
                   ))}
-                </View>
-              </ScrollView>
+                </Picker>
+              </View>
             </View>
 
             {/* Location Filter */}
             <View style={{ marginBottom: 20 }}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 8 }}>LOCATION</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row' }}>
-                  <TouchableOpacity
-                    onPress={() => setSelectedLocation('all')}
-                    style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 10,
-                      borderRadius: 20,
-                      marginRight: 8,
-                      backgroundColor: selectedLocation === 'all' ? COLORS.primary : COLORS.filterBg,
-                      borderWidth: 1,
-                      borderColor: selectedLocation === 'all' ? COLORS.primary : COLORS.border,
-                    }}>
-                    <Text style={{ color: selectedLocation === 'all' ? COLORS.white : COLORS.textPrimary }}>All</Text>
-                  </TouchableOpacity>
+              <View style={{ backgroundColor: COLORS.filterBg, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' }}>
+                <Picker
+                  selectedValue={selectedLocation}
+                  onValueChange={(value) => setSelectedLocation(value)}
+                  style={{ height: 50, width: '100%', color: COLORS.textPrimary }}
+                  dropdownIconColor={COLORS.primary}
+                >
+                  <PickerItem label="All" value="all" />
                   {locations.map(location => (
-                    <TouchableOpacity
-                      key={location}
-                      onPress={() => setSelectedLocation(location)}
-                      style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 10,
-                        borderRadius: 20,
-                        marginRight: 8,
-                        backgroundColor: selectedLocation === location ? COLORS.primary : COLORS.filterBg,
-                        borderWidth: 1,
-                        borderColor: selectedLocation === location ? COLORS.primary : COLORS.border,
-                      }}>
-                      <Text style={{ color: selectedLocation === location ? COLORS.white : COLORS.textPrimary }}>{location}</Text>
-                    </TouchableOpacity>
+                    <PickerItem key={location} label={location} value={location} />
                   ))}
-                </View>
-              </ScrollView>
+                </Picker>
+              </View>
             </View>
 
             {/* Status Filter */}
             <View style={{ marginBottom: 30 }}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 8 }}>STATUS</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row' }}>
-                  <TouchableOpacity
-                    onPress={() => setSelectedStatus('all')}
-                    style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 10,
-                      borderRadius: 20,
-                      marginRight: 8,
-                      backgroundColor: selectedStatus === 'all' ? COLORS.primary : COLORS.filterBg,
-                      borderWidth: 1,
-                      borderColor: selectedStatus === 'all' ? COLORS.primary : COLORS.border,
-                    }}>
-                    <Text style={{ color: selectedStatus === 'all' ? COLORS.white : COLORS.textPrimary }}>All</Text>
-                  </TouchableOpacity>
+              <View style={{ backgroundColor: COLORS.filterBg, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' }}>
+                <Picker
+                  selectedValue={selectedStatus}
+                  onValueChange={(value) => setSelectedStatus(value)}
+                  style={{ height: 50, width: '100%', color: COLORS.textPrimary }}
+                  dropdownIconColor={COLORS.primary}
+                >
+                  <PickerItem label="All" value="all" />
                   {statusOptions.map(status => (
-                    <TouchableOpacity
-                      key={status}
-                      onPress={() => setSelectedStatus(status)}
-                      style={{
-                        paddingHorizontal: 16,
-                        paddingVertical: 10,
-                        borderRadius: 20,
-                        marginRight: 8,
-                        backgroundColor: selectedStatus === status ? COLORS.primary : COLORS.filterBg,
-                        borderWidth: 1,
-                        borderColor: selectedStatus === status ? COLORS.primary : COLORS.border,
-                      }}>
-                      <Text style={{ color: selectedStatus === status ? COLORS.white : COLORS.textPrimary }}>{status}</Text>
-                    </TouchableOpacity>
+                    <PickerItem key={status} label={status} value={status} />
                   ))}
-                </View>
-              </ScrollView>
+                </Picker>
+              </View>
             </View>
 
             {/* Action Buttons */}
@@ -752,9 +654,9 @@ const LeaveSummaryScreen = () => {
               Download Excel Report
             </Text>
           </TouchableOpacity>
-          
+
           <View style={{ height: 1, backgroundColor: COLORS.border, marginHorizontal: 8 }} />
-          
+
           <TouchableOpacity
             onPress={handleDownloadPDF}
             style={{
@@ -768,9 +670,9 @@ const LeaveSummaryScreen = () => {
               Download PDF Report
             </Text>
           </TouchableOpacity>
-          
+
           <View style={{ height: 1, backgroundColor: COLORS.border, marginHorizontal: 8 }} />
-          
+
           <TouchableOpacity
             onPress={handleDownloadText}
             style={{
@@ -784,9 +686,9 @@ const LeaveSummaryScreen = () => {
               Download Text Report
             </Text>
           </TouchableOpacity>
-          
+
           <View style={{ height: 1, backgroundColor: COLORS.border, marginHorizontal: 8 }} />
-          
+
           <TouchableOpacity
             onPress={() => setShowDownloadOptions(false)}
             style={{
@@ -1045,7 +947,7 @@ const LeaveSummaryScreen = () => {
 
   const renderTableRow = ({ item, index }: { item: LeaveApplication; index: number }) => {
     const statusColors = getStatusColor(item.status);
-    
+
     return (
       <View style={{
         flexDirection: 'row',
@@ -1114,67 +1016,60 @@ const LeaveSummaryScreen = () => {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
-      
-      <CommonHeader 
-        title="Leave Summary" 
+
+      <CommonHeader
+        title="Leave Summary"
         showBack={true}
         rightComponent={
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <TouchableOpacity 
-              onPress={handleRefresh}
-              style={{ marginRight: 16 }}>
-              <Icon name="refresh" size={24} color={COLORS.white} />
-            </TouchableOpacity>
-            <TouchableOpacity 
+            <TouchableOpacity
               onPress={() => setShowDownloadOptions(true)}
-              style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white + '20', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 }}>
+              style={{ justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.white + '20', padding: 8, borderRadius: 20 }}>
               <Icon name="file-download" size={20} color={COLORS.white} />
-              <Text style={{ color: COLORS.white, fontSize: 13, fontWeight: '500', marginLeft: 4 }}>Download</Text>
             </TouchableOpacity>
           </View>
         }
       />
 
       {/* Filter Section */}
-      <View style={{ 
-        backgroundColor: COLORS.white, 
-        padding: 16,
+      <View style={{
+        backgroundColor: COLORS.white,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
         borderBottomWidth: 1,
         borderBottomColor: COLORS.border,
       }}>
-        <TouchableOpacity
-          onPress={() => setShowFilterModal(true)}
-          style={{
-            backgroundColor: COLORS.filterBg,
-            borderRadius: 12,
-            padding: 14,
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            borderWidth: 1,
-            borderColor: COLORS.border,
-          }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TouchableOpacity
+            onPress={() => setShowFilterModal(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              padding: 8,
+              backgroundColor: COLORS.filterBg,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: COLORS.border,
+            }}>
             <Icon name="filter-list" size={20} color={COLORS.primary} />
-            <Text style={{ marginLeft: 8, fontSize: 15, color: COLORS.textPrimary, fontWeight: '500' }}>
-              Filters
+            <Text style={{ marginLeft: 6, fontSize: 14, color: COLORS.primary, fontWeight: '500' }}>
+              Filter
             </Text>
             {isFilterApplied && (
               <View style={{
                 backgroundColor: COLORS.error,
-                width: 20,
-                height: 20,
-                borderRadius: 10,
+                width: 16,
+                height: 16,
+                borderRadius: 8,
                 justifyContent: 'center',
                 alignItems: 'center',
                 marginLeft: 8,
               }}>
-                <Text style={{ color: COLORS.white, fontSize: 11, fontWeight: 'bold' }}>!</Text>
+                <Text style={{ color: COLORS.white, fontSize: 10, fontWeight: 'bold' }}>!</Text>
               </View>
             )}
-          </View>
-          <Icon name="arrow-forward-ios" size={16} color={COLORS.gray} />
-        </TouchableOpacity>
+          </TouchableOpacity>
+        </View>
 
         {/* Active Filters Display */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
@@ -1244,8 +1139,8 @@ const LeaveSummaryScreen = () => {
               keyExtractor={(item) => item.id}
               contentContainerStyle={{ paddingBottom: 20 }}
               refreshControl={
-                <RefreshControl 
-                  refreshing={isRefreshing} 
+                <RefreshControl
+                  refreshing={isRefreshing}
                   onRefresh={handleRefresh}
                   colors={[COLORS.primary]}
                   tintColor={COLORS.primary}
@@ -1274,7 +1169,7 @@ const LeaveSummaryScreen = () => {
       {renderEditModal()}
 
       {/* Footer - Updated to match Leave Balance style */}
-      <CommonFooter 
+      <CommonFooter
         companyName="CALDIM ENGINEERING PVT LTD"
         marqueeText="Leave Summary • Track Leave Applications • "
       />

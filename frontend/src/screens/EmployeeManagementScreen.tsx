@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { Picker } from '@react-native-picker/picker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import RNFS from 'react-native-fs';
 import FileViewer from 'react-native-file-viewer';
 import { employeeAPI } from '../services/api';
@@ -181,6 +182,7 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   useEffect(() => {
     if (employee) {
@@ -427,21 +429,34 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
 
             <View style={{ marginBottom: 12 }}>
               <Text style={{ fontSize: 12, fontWeight: '500', color: COLORS.gray, marginBottom: 4 }}>Date of Birth</Text>
-              <TextInput
-                value={formData.dateOfBirth}
-                onChangeText={(value) => handleChange('dateOfBirth', value)}
-                placeholder="YYYY-MM-DD"
+              <TouchableOpacity
+                onPress={() => setShowDatePicker(true)}
                 style={{
                   borderWidth: 1,
                   borderColor: COLORS.border,
                   borderRadius: 8,
                   padding: 12,
-                  fontSize: 14,
                   backgroundColor: COLORS.white,
-                  color: COLORS.textPrimary,
                 }}
-                placeholderTextColor={COLORS.gray}
-              />
+              >
+                <Text style={{ fontSize: 14, color: formData.dateOfBirth ? COLORS.textPrimary : COLORS.gray }}>
+                  {formData.dateOfBirth ? formData.dateOfBirth.split('T')[0] : 'YYYY-MM-DD'}
+                </Text>
+              </TouchableOpacity>
+              {showDatePicker && (
+                <DateTimePicker
+                  value={formData.dateOfBirth ? new Date(formData.dateOfBirth) : new Date()}
+                  mode="date"
+                  display="default"
+                  onChange={(event: any, selectedDate?: Date) => {
+                    setShowDatePicker(Platform.OS === 'ios');
+                    if (selectedDate) {
+                      const formattedDate = selectedDate.toISOString().split('T')[0];
+                      handleChange('dateOfBirth', formattedDate);
+                    }
+                  }}
+                />
+              )}
             </View>
 
             {/* Professional Information */}

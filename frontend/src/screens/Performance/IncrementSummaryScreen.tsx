@@ -340,18 +340,18 @@ const IncrementSummaryScreen = () => {
                   </View>
                 </View>
 
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, marginBottom: 20 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 24, gap: 12 }}>
                   <TouchableOpacity
-                    style={{ flex: 1, paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, marginRight: 8, alignItems: 'center' }}
+                    style={{ flex: 1, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: COLORS.primary, alignItems: 'center', backgroundColor: COLORS.white }}
                     onPress={() => setSelectedFinancialYr('2025-26')}
                   >
-                    <Text style={{ color: COLORS.textPrimary, fontWeight: '600', fontSize: 14 }}>Reset Filter</Text>
+                    <Text style={{ color: COLORS.primary, fontSize: 16, fontWeight: '600' }}>Clear Filters</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={{ flex: 1, paddingVertical: 12, borderRadius: 8, backgroundColor: COLORS.primary, marginLeft: 8, alignItems: 'center' }}
+                    style={{ flex: 1, padding: 14, borderRadius: 8, backgroundColor: COLORS.primary, alignItems: 'center' }}
                     onPress={() => setShowFilterModal(false)}
                   >
-                    <Text style={{ color: COLORS.white, fontWeight: '600', fontSize: 14 }}>Apply</Text>
+                    <Text style={{ color: COLORS.white, fontSize: 16, fontWeight: '600' }}>Apply</Text>
                   </TouchableOpacity>
                 </View>
               </ScrollView>

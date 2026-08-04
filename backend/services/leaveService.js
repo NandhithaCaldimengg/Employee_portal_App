@@ -732,7 +732,11 @@ const calculateLeaveSplit = (requestedDays, balances, leaveType = null) => {
   const sl = Math.max(0, balances.sick?.balance || 0);
   const pl = Math.max(0, balances.privilege?.balance || 0);
 
-  // Strictly follow the deduction waterfall order: CL -> SL -> PL -> LOP
+  // Strictly follow the deduction waterfall order: PL -> CL -> SL -> LOP
+  if (rem > 0 && pl > 0) {
+    split.plUsed = Math.min(rem, pl);
+    rem -= split.plUsed;
+  }
   if (rem > 0 && cl > 0) {
     split.clUsed = Math.min(rem, cl);
     rem -= split.clUsed;
@@ -740,10 +744,6 @@ const calculateLeaveSplit = (requestedDays, balances, leaveType = null) => {
   if (rem > 0 && sl > 0) {
     split.slUsed = Math.min(rem, sl);
     rem -= split.slUsed;
-  }
-  if (rem > 0 && pl > 0) {
-    split.plUsed = Math.min(rem, pl);
-    rem -= split.plUsed;
   }
 
   // LOP for the remainder

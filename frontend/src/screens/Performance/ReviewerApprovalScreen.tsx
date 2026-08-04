@@ -21,6 +21,9 @@ const PickerItem = Picker.Item as any;
 import { performanceAPI } from '../../services/api';
 import CommonHeader from '../../components/CommonHeader';
 import CommonFooter from '../../components/CommonFooter';
+import RNHTMLtoPDF from 'react-native-html-to-pdf';
+import * as XLSX from 'xlsx';
+import RNFS from 'react-native-fs';
 
 const { width, height } = Dimensions.get('window');
 
@@ -124,6 +127,9 @@ const ReviewerApprovalScreen = () => {
     count: 0,
     ids: [] as string[],
   });
+
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const getCurrentFinancialYear = () => {
     const today = new Date();
@@ -417,6 +423,103 @@ const ReviewerApprovalScreen = () => {
      emp.empId?.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
+  const exportToPDF = async () => {
+    if (filteredEmployees.length === 0) {
+      Alert.alert('Notice', 'No data to export.');
+      return;
+    }
+    try {
+      setIsExporting(true);
+      const htmlContent = `
+        <html>
+          <head>
+            <style>
+              body { font-family: 'Helvetica'; font-size: 12px; }
+              table { width: 100%; border-collapse: collapse; }
+              th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+              th { background-color: #f2f2f2; }
+            </style>
+          </head>
+          <body>
+            <h2>Reviewer Approval List</h2>
+            <table>
+              <tr>
+                <th>Emp ID</th>
+                <th>Name</th>
+                <th>Status</th>
+                <th>Current Salary</th>
+                <th>Increment %</th>
+                <th>Revised Salary</th>
+              </tr>
+              ${filteredEmployees.map(emp => `
+                <tr>
+                  <td>${emp.empId}</td>
+                  <td>${emp.name}</td>
+                  <td>${emp.status}</td>
+                  <td>${emp.currentSalary || 0}</td>
+                  <td>${emp.incrementPercentage || 0}</td>
+                  <td>${emp.revisedSalary || 0}</td>
+                </tr>
+              `).join('')}
+            </table>
+          </body>
+        </html>
+      `;
+
+      const options = {
+        html: htmlContent,
+        fileName: 'Reviewer_Approval_List',
+        directory: 'Documents',
+      };
+      const file = await (RNHTMLtoPDF as any).convert(options);
+      Alert.alert('Success', `PDF saved to ${file.filePath}`);
+    } catch (error) {
+      console.error('PDF Export Error:', error);
+      Alert.alert('Error', 'Failed to export PDF');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const exportToExcel = async () => {
+    if (filteredEmployees.length === 0) {
+      Alert.alert('Notice', 'No data to export.');
+      return;
+    }
+    try {
+      setIsExporting(true);
+      const data = filteredEmployees.map(emp => ({
+        'Employee ID': emp.empId,
+        'Name': emp.name,
+        'Designation': emp.designation,
+        'Department': emp.department,
+        'Division': emp.division,
+        'Location': emp.location,
+        'Status': emp.status,
+        'Current Salary': emp.currentSalary,
+        'Increment %': emp.incrementPercentage,
+        'Correction %': emp.incrementCorrectionPercentage,
+        'Revised Salary': emp.revisedSalary,
+        'Reviewer Comments': emp.reviewerComments
+      }));
+      
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Reviewer Approval");
+      const wbout = XLSX.write(wb, { type: 'binary', bookType: 'xlsx' });
+      
+      const path = RNFS.DocumentDirectoryPath + '/Reviewer_Approval_List.xlsx';
+      await RNFS.writeFile(path, wbout, 'ascii');
+      Alert.alert('Success', `Excel saved to ${path}`);
+    } catch (error) {
+      console.error('Excel Export Error:', error);
+      Alert.alert('Error', 'Failed to export Excel');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+
   const StatusPopupComponent = () => (
     <Modal
       visible={statusPopup.visible}
@@ -683,79 +786,160 @@ const ReviewerApprovalScreen = () => {
       >
         {/* Top Controls */}
         <View style={styles.topControlsContainer}>
-          <View style={styles.controlsRow}>
-            {/* Financial Year Selector */}
-            <View style={styles.pickerContainer}>
-              <View style={styles.pickerWrapper}>
-                <Picker
-                  selectedValue={selectedFinancialYr}
-                  onValueChange={(value) => setSelectedFinancialYr(value)}
-                  style={styles.picker}
-                  dropdownIconColor={COLORS.primary}
-                >
-                  {uniqueYears.length > 0 ? (
-                    uniqueYears.map((year) => (
-                      <PickerItem 
-                        key={year} 
-                        label={year} 
-                        value={year} 
-                        color={COLORS.black} 
-                        style={{ backgroundColor: COLORS.white }}
-                      />
-                    ))
-                  ) : (
-                    <PickerItem label="No Years Available" value="" color={COLORS.gray} style={{ backgroundColor: COLORS.white }} />
-                  )}
-                </Picker>
-              </View>
-            </View>
-
-            {/* Search Box */}
-            <View style={styles.searchContainer}>
-              <Icon name="search" size={20} color={COLORS.gray} style={styles.searchIcon} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, marginTop: 4, paddingHorizontal: 16 }}>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 12, marginRight: 12 }}>
+              <Icon name="search" size={20} color={COLORS.gray} />
               <TextInput
+                style={{ flex: 1, height: 40, marginLeft: 8, color: COLORS.textPrimary }}
+                placeholder="Search by name or ID..."
+                placeholderTextColor={COLORS.gray}
                 value={searchTerm}
                 onChangeText={setSearchTerm}
-                placeholder="Search employee..."
-                placeholderTextColor={COLORS.gray}
-                style={styles.searchInput}
               />
+              {searchTerm !== '' && (
+                <TouchableOpacity onPress={() => setSearchTerm('')}>
+                  <Icon name="close" size={20} color={COLORS.gray} />
+                </TouchableOpacity>
+              )}
             </View>
 
-            {/* Division Selector */}
-            <View style={styles.pickerContainer}>
-              <View style={styles.pickerWrapper}>
-                <Picker
-                  selectedValue={selectedDivision}
-                  onValueChange={(value) => setSelectedDivision(value)}
-                  style={styles.picker}
-                  dropdownIconColor={COLORS.primary}
-                >
-                  <PickerItem label="All Divisions" value="" color={COLORS.gray} style={{ backgroundColor: COLORS.white }} />
-                  {uniqueDivisions.map(div => (
-                    <PickerItem key={div} label={div} value={div} color={COLORS.black} style={{ backgroundColor: COLORS.white }} />
-                  ))}
-                </Picker>
-              </View>
-            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, paddingHorizontal: 12, height: 40, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }}
+                onPress={() => setShowFilterModal(true)}
+              >
+                <Icon name="filter-list" size={20} color={COLORS.primary} />
+                <Text style={{ marginLeft: 8, fontSize: 14, fontWeight: '500', color: COLORS.textPrimary }}>Filter</Text>
+              </TouchableOpacity>
 
-            {/* Location Selector */}
-            <View style={styles.pickerContainer}>
-              <View style={styles.pickerWrapper}>
-                <Picker
-                  selectedValue={selectedLocation}
-                  onValueChange={(value) => setSelectedLocation(value)}
-                  style={styles.picker}
-                  dropdownIconColor={COLORS.primary}
-                >
-                  <PickerItem label="All Locations" value="" color={COLORS.gray} style={{ backgroundColor: COLORS.white }} />
-                  {uniqueLocations.map(loc => (
-                    <PickerItem key={loc} label={loc} value={loc} color={COLORS.black} style={{ backgroundColor: COLORS.white }} />
-                  ))}
-                </Picker>
-              </View>
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, paddingHorizontal: 10, height: 40, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }}
+                onPress={exportToPDF}
+                disabled={isExporting}
+              >
+                <Icon name="picture-as-pdf" size={20} color="#e74c3c" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, paddingHorizontal: 10, height: 40, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }}
+                onPress={exportToExcel}
+                disabled={isExporting}
+              >
+                <Icon name="table-view" size={20} color="#27ae60" />
+              </TouchableOpacity>
             </View>
           </View>
+
+          {(searchTerm !== '' || selectedFinancialYr !== '' || selectedDivision !== '' || selectedLocation !== '') && (
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 12, paddingHorizontal: 20 }}>
+              <TouchableOpacity 
+                onPress={() => {
+                  setSearchTerm('');
+                  setSelectedFinancialYr('');
+                  setSelectedDivision('');
+                  setSelectedLocation('');
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center' }}
+              >
+                <Icon name="clear-all" size={18} color={COLORS.red} />
+                <Text style={{ color: COLORS.red, fontSize: 13, marginLeft: 4 }}>Clear Filters</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Filter Modal */}
+          <Modal
+            visible={showFilterModal}
+            animationType="slide"
+            transparent={true}
+            onRequestClose={() => setShowFilterModal(false)}
+          >
+            <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+              <View style={{ backgroundColor: COLORS.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '80%' }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, borderBottomWidth: 1, borderBottomColor: COLORS.border, paddingBottom: 15 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Icon name="filter-list" size={24} color={COLORS.textPrimary} />
+                    <Text style={{ fontSize: 18, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 10 }}>Filter Records</Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setShowFilterModal(false)}>
+                    <Icon name="close" size={24} color={COLORS.gray} />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  <View style={{ marginBottom: 16 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '500', color: COLORS.textSecondary, marginBottom: 8 }}>Financial Year</Text>
+                    <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.filterBg }}>
+                      <Picker
+                        selectedValue={selectedFinancialYr}
+                        onValueChange={(value) => setSelectedFinancialYr(value)}
+                        style={{ height: 50, color: COLORS.textPrimary }}
+                        dropdownIconColor={COLORS.primary}
+                      >
+                        <PickerItem label="All Years" value="" />
+                        {uniqueYears.map((year) => (
+                          <PickerItem key={year} label={year} value={year} />
+                        ))}
+                      </Picker>
+                    </View>
+                  </View>
+
+                  <View style={{ marginBottom: 16 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '500', color: COLORS.textSecondary, marginBottom: 8 }}>Division</Text>
+                    <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.filterBg }}>
+                      <Picker
+                        selectedValue={selectedDivision}
+                        onValueChange={(value) => setSelectedDivision(value)}
+                        style={{ height: 50, color: COLORS.textPrimary }}
+                        dropdownIconColor={COLORS.primary}
+                      >
+                        <PickerItem label="All Divisions" value="" />
+                        {uniqueDivisions.map((div) => (
+                          <PickerItem key={div} label={div} value={div} />
+                        ))}
+                      </Picker>
+                    </View>
+                  </View>
+
+                  <View style={{ marginBottom: 16 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '500', color: COLORS.textSecondary, marginBottom: 8 }}>Location</Text>
+                    <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.filterBg }}>
+                      <Picker
+                        selectedValue={selectedLocation}
+                        onValueChange={(value) => setSelectedLocation(value)}
+                        style={{ height: 50, color: COLORS.textPrimary }}
+                        dropdownIconColor={COLORS.primary}
+                      >
+                        <PickerItem label="All Locations" value="" />
+                        {uniqueLocations.map((loc) => (
+                          <PickerItem key={loc} label={loc} value={loc} />
+                        ))}
+                      </Picker>
+                    </View>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, marginBottom: 20, gap: 12 }}>
+                    <TouchableOpacity
+                      style={{ flex: 1, padding: 15, borderRadius: 8, borderWidth: 1, borderColor: COLORS.primary, alignItems: 'center', backgroundColor: COLORS.white }}
+                      onPress={() => {
+                        setSelectedFinancialYr('');
+                        setSelectedDivision('');
+                        setSelectedLocation('');
+                      }}
+                    >
+                      <Text style={{ color: COLORS.primary, fontSize: 16, fontWeight: '600' }}>Clear Filters</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{ flex: 1, padding: 15, borderRadius: 8, backgroundColor: COLORS.primary, alignItems: 'center' }}
+                      onPress={() => setShowFilterModal(false)}
+                    >
+                      <Text style={{ color: COLORS.white, fontSize: 16, fontWeight: '600' }}>Apply</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              </View>
+            </View>
+          </Modal>
 
           {/* Submit Button */}
           <View style={styles.submitButtonContainer}>

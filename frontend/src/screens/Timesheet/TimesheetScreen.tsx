@@ -930,17 +930,21 @@ const TimesheetScreen = () => {
           projectCode: e.projectCode || '',
           task: e.task || '',
           hours: Array.isArray(e.hours)
-            ? e.hours.map((h: any): number => {
-              if (typeof h === 'string') {
-                const parsed = parseFloat(h);
-                return isNaN(parsed) ? 0 : parsed;
-              }
-              if (typeof h === 'number') {
-                return isNaN(h) ? 0 : h;
-              }
-              const converted = Number(h);
-              return isNaN(converted) ? 0 : converted;
-            })
+            ? (() => {
+                const arr = e.hours.map((h: any): number => {
+                  if (typeof h === 'string') {
+                    const parsed = parseFloat(h);
+                    return isNaN(parsed) ? 0 : parsed;
+                  }
+                  if (typeof h === 'number') {
+                    return isNaN(h) ? 0 : h;
+                  }
+                  const converted = Number(h);
+                  return isNaN(converted) ? 0 : converted;
+                });
+                while (arr.length < 7) arr.push(0);
+                return arr.slice(0, 7);
+              })()
             : [0, 0, 0, 0, 0, 0, 0],
           type: e.type || (e.project === 'Leave' ? 'leave' : 'project'),
           shiftType: e.shiftType || '',
@@ -1752,7 +1756,6 @@ const TimesheetScreen = () => {
 
       {days.map((day, index) => {
         const selectedShift = dailyShiftTypes[index] || '';
-        const isWeekend = index >= 5;
         const isHolidayDate = isHoliday(weekDates[index]);
 
         return (
@@ -1769,7 +1772,7 @@ const TimesheetScreen = () => {
               width: 62,
               minHeight: 40,
               overflow: 'hidden',
-              opacity: isWeekend || isHolidayDate ? 0.6 : 1,
+              opacity: isHolidayDate ? 0.6 : 1,
             }}>
               <Picker
                 selectedValue={dailyShiftTypes[index] || ''}
@@ -1778,7 +1781,7 @@ const TimesheetScreen = () => {
                   newShiftTypes[index] = value;
                   setDailyShiftTypes(newShiftTypes);
                 }}
-                enabled={!isSubmitted && !isWeekend && !isHolidayDate}
+                // enabled removed
                 style={{
                   width: '100%',
                   color: '#2C3E50',

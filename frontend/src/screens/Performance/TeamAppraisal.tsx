@@ -187,19 +187,6 @@ const TeamAppraisal = () => {
     }
   };
 
-  const StatsCard = ({ title, value, description, bgColor, textColor, icon }: any) => (
-    <View style={[styles.statsCard, { backgroundColor: bgColor }]}>
-      <View style={styles.statsCardHeader}>
-        <View style={[styles.statsIconContainer, { backgroundColor: textColor + '20' }]}>
-          <Icon name={icon} size={24} color={textColor} />
-        </View>
-      </View>
-      <Text style={[styles.statsValue, { color: textColor }]}>{value}</Text>
-      <Text style={[styles.statsTitle, { color: textColor }]}>{title}</Text>
-      <Text style={[styles.statsDescription, { color: textColor + 'CC' }]}>{description}</Text>
-    </View>
-  );
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
@@ -329,56 +316,28 @@ const TeamAppraisal = () => {
                   </View>
                 </View>
 
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, marginBottom: 20 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 24, gap: 12 }}>
                   <TouchableOpacity
-                    style={{ flex: 1, paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, marginRight: 8, alignItems: 'center' }}
+                    style={{ flex: 1, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: COLORS.primary, alignItems: 'center', backgroundColor: COLORS.white }}
                     onPress={() => {
                       setSelectedFinancialYr('');
                       setSelectedDivision('');
                       setSelectedLocation('');
                     }}
                   >
-                    <Text style={{ color: COLORS.textPrimary, fontWeight: '600', fontSize: 14 }}>Reset Filter</Text>
+                    <Text style={{ color: COLORS.primary, fontSize: 16, fontWeight: '600' }}>Clear Filters</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={{ flex: 1, paddingVertical: 12, borderRadius: 8, backgroundColor: COLORS.primary, marginLeft: 8, alignItems: 'center' }}
+                    style={{ flex: 1, padding: 14, borderRadius: 8, backgroundColor: COLORS.primary, alignItems: 'center' }}
                     onPress={() => setShowFilterModal(false)}
                   >
-                    <Text style={{ color: COLORS.white, fontWeight: '600', fontSize: 14 }}>Apply</Text>
+                    <Text style={{ color: COLORS.white, fontSize: 16, fontWeight: '600' }}>Apply</Text>
                   </TouchableOpacity>
                 </View>
               </ScrollView>
             </View>
           </View>
         </Modal>
-
-        {/* Stats Cards */}
-        <View style={styles.statsRow}>
-          <StatsCard
-            title="Total Employees"
-            value={filteredEmployees.length}
-            description="Team members"
-            bgColor="#EEF2FF"
-            textColor="#1E3A8A"
-            icon="people"
-          />
-          <StatsCard
-            title="Pending Reviews"
-            value={filteredEmployees.filter(e => e.status !== 'APPRAISER_COMPLETED' && e.status !== 'SUBMITTED').length}
-            description="Awaiting review"
-            bgColor="#FFFBEB"
-            textColor="#92400E"
-            icon="pending-actions"
-          />
-          <StatsCard
-            title="Completed"
-            value={filteredEmployees.filter(e => e.status === 'APPRAISER_COMPLETED' || e.status === 'SUBMITTED').length}
-            description="Reviews completed"
-            bgColor="#ECFDF5"
-            textColor="#065F46"
-            icon="check-circle"
-          />
-        </View>
 
         {/* Table */}
         {loading && !refreshing ? (
