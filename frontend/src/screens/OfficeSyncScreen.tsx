@@ -666,7 +666,7 @@ export default function OfficeSyncScreen() {
             </View>
           </View>
         ) : null}
-        <View style={{ height: 100 }} />
+        <View style={{ height: 200 }} />
       </ScrollView>
 
       {/* FLOATING ACTION ACTION BAR */}
@@ -1290,11 +1290,13 @@ const styles = StyleSheet.create({
   },
   floatingActions: {
     position: 'absolute',
-    bottom: 85,
+    bottom: 140,
     left: 20,
     right: 20,
     flexDirection: 'row',
     justifyContent: 'space-around',
+    zIndex: 99,
+    elevation: 5,
   },
   reserveBtn: {
     backgroundColor: COLORS.success,

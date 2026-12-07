@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { exitFormalityAPI, employeeAPI } from '../services/api';
+import { exitFormalityAPI, employeeAPI, assetAPI } from '../services/api';
 import { message } from 'antd';
 import Modal from '../components/Modals/Modal';
 import {
@@ -13,7 +13,9 @@ import {
   DocumentTextIcon,
   TrashIcon,
   CheckBadgeIcon,
-  ClockIcon
+  ClockIcon,
+  MagnifyingGlassIcon,
+  XCircleIcon
 } from '@heroicons/react/24/outline';
 
 const ExitForm = () => {
@@ -21,13 +23,28 @@ const ExitForm = () => {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [viewDetails, setViewDetails] = useState(false);
+  const [assignedAssets, setAssignedAssets] = useState([]);
+  const [clearanceInfo, setClearanceInfo] = useState(null);
+  const [viewingPhotoModal, setViewingPhotoModal] = useState({ open: false, url: '', name: '', id: '' });
+
+  const getAssetClearanceStatus = (assetId, defaultStatus) => {
+    if (!clearanceInfo || !clearanceInfo.assignedAssets) {
+      return defaultStatus === "Returned" ? "Returned" : "Pending";
+    }
+    const match = clearanceInfo.assignedAssets.find(item => item.assetId === assetId);
+    if (match) {
+      return match.returned ? "Returned" : "Pending";
+    }
+    return defaultStatus === "Returned" ? "Returned" : "Pending";
+  };
   const [employeeInfo, setEmployeeInfo] = useState({
     employeeId: '',
     employeeName: '',
     department: '',
     position: '',
     joinDate: '',
-    email: ''
+    email: '',
+    profilePicture: ''
   });
   
   const [formData, setFormData] = useState({
@@ -87,14 +104,26 @@ const ExitForm = () => {
         department: emp.division || emp.department,
         position: emp.position,
         joinDate: emp.dateOfJoining,
-        email: emp.email
+        email: emp.email,
+        profilePicture: emp.profilePicture || emp.photo || ''
       });
 
       // 2. Fetch Existing Exit Form
       const exitRes = await exitFormalityAPI.getMyExit();
+      let existingForm = null;
       if (exitRes.data?.data && exitRes.data.data.length > 0) {
-        const existingForm = exitRes.data.data[0];
+        existingForm = exitRes.data.data[0];
         
+        // Fetch clearance details
+        try {
+          const clRes = await exitFormalityAPI.getClearance(existingForm._id);
+          if (clRes.data?.data) {
+            setClearanceInfo(clRes.data.data);
+          }
+        } catch (errClearance) {
+          console.error("Error fetching clearance info:", errClearance);
+        }
+
         // Transform assets from backend format
         const formattedAssets = (existingForm.assetsToReturn || []).map(asset => {
           const parts = (asset.assetDetails || '').split(' || ');
@@ -131,10 +160,41 @@ const ExitForm = () => {
           suggestions: existingForm.suggestions,
           assetsToReturn: formattedAssets.length > 0 ? formattedAssets : defaultAssets,
           status: existingForm.status,
-          currentStage: existingForm.currentStage
+          currentStage: existingForm.currentStage,
+          itAssetClearanceInfo: existingForm.itAssetClearanceInfo || null
         });
       } else {
         setFormData(prev => ({ ...prev, assetsToReturn: defaultAssets }));
+      }
+
+      // 3. Fetch Assigned Assets from AssetAllocation module
+      try {
+        const allocRes = await assetAPI.getAllAllocations();
+        const allAllocations = allocRes.data || [];
+        const empCode = (emp.employeeId || '').trim().toUpperCase();
+        const myAssigned = allAllocations.filter(al =>
+          al.status === 'Assigned' &&
+          (
+            (al.employeeCode && al.employeeCode.trim().toUpperCase() === empCode) ||
+            (al.employeeName && emp.name && al.employeeName.trim().toLowerCase() === emp.name.trim().toLowerCase())
+          )
+        );
+
+        // Prepend default ID Card asset
+        const defaultIDCard = {
+          _id: "default-id-card",
+          assetId: "ID CARD",
+          category: "ID Card",
+          brandName: "Company ID Card",
+          version: "Physical Card",
+          allocatedDate: emp.dateOfJoining ? emp.dateOfJoining.split('T')[0] : 'N/A',
+          status: "Assigned",
+          components: []
+        };
+
+        setAssignedAssets([defaultIDCard, ...myAssigned]);
+      } catch (errAlloc) {
+        console.error("Error fetching assigned assets:", errAlloc);
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -286,16 +346,16 @@ const ExitForm = () => {
   };
 
   if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-[#262760]">
-      <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-white"></div>
+    <div className="min-h-screen flex items-center justify-center bg-transparent">
+      <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-[#262760]"></div>
     </div>
   );
 
   // Show "Under Processing" state if submitted and not viewing details
   if (formData.status === 'submitted' && !viewDetails) {
     return (
-      <div className="min-h-screen bg-[#262760] p-6 flex items-center justify-center">
-        <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-lg w-full text-center space-y-6 animate-fade-in">
+      <div className="min-h-screen bg-transparent p-6 flex items-center justify-center">
+        <div className="bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl p-8 max-w-lg w-full text-center space-y-6 animate-fade-in border border-indigo-100">
           <div className="w-24 h-24 bg-indigo-50 rounded-full flex items-center justify-center mx-auto mb-6 ring-4 ring-indigo-100">
             <ClockIcon className="h-12 w-12 text-indigo-600" />
           </div>
@@ -315,7 +375,7 @@ const ExitForm = () => {
           <div className="pt-6 space-y-3">
             <button
               onClick={() => navigate('/dashboard')}
-              className="w-full py-3.5 bg-[#1e2050] text-white rounded-xl font-bold hover:bg-[#2a2c6a] transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
+              className="w-full py-3.5 bg-[#262760] text-white rounded-xl font-bold hover:bg-[#1f204d] transition-all shadow-lg hover:shadow-xl transform hover:-translate-y-0.5"
             >
               Return to Dashboard
             </button>
@@ -332,13 +392,13 @@ const ExitForm = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#262760] p-6 pb-20">
+    <div className="min-h-screen bg-transparent p-6 pb-20">
       <div className="max-w-6xl mx-auto">
         
         {viewDetails && (
           <button
             onClick={() => setViewDetails(false)}
-            className="mb-6 flex items-center text-white/80 hover:text-white transition-colors font-medium"
+            className="mb-6 flex items-center text-[#262760] hover:text-indigo-900 transition-colors font-medium bg-white/80 backdrop-blur-sm px-4 py-2 rounded-lg shadow-sm"
           >
             <ArrowLeftIcon className="h-5 w-5 mr-2" />
             Back to Status
@@ -348,59 +408,86 @@ const ExitForm = () => {
         <div className="space-y-8">
           {/* Employee Info Section */}
           <div className="bg-white rounded-2xl shadow-xl overflow-hidden border border-indigo-100">
-            <div className="bg-[#1e2050] px-6 py-4 border-b border-indigo-900/20">
+            <div className="bg-[#1e2050] px-6 py-4 border-b border-indigo-900/20 flex justify-between items-center">
               <h2 className="text-lg font-bold text-white flex items-center">
                 <UserIcon className="h-6 w-6 mr-2 text-indigo-300" />
                 Employee Information
               </h2>
             </div>
-            <div className="p-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              <div className="group">
-                <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
-                  <IdentificationIcon className="h-4 w-4 mr-1 text-indigo-400" /> Employee ID
-                </label>
-                <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-indigo-200 transition-colors pb-1">
-                  {employeeInfo.employeeId}
+            <div className="p-8 flex flex-col md:flex-row gap-8 items-start">
+              {/* Passport Photo Frame */}
+              <div className="flex-shrink-0 flex flex-col items-center mx-auto md:mx-0">
+                <div
+                  onClick={() => employeeInfo.profilePicture && setViewingPhotoModal({ open: true, url: employeeInfo.profilePicture, name: employeeInfo.employeeName, id: employeeInfo.employeeId })}
+                  className={`relative group w-28 h-36 rounded-xl border-4 border-indigo-100 shadow-md overflow-hidden bg-gradient-to-br from-indigo-50 to-purple-50 flex items-center justify-center ${employeeInfo.profilePicture ? 'cursor-pointer hover:border-indigo-400 hover:shadow-xl hover:scale-105 transition-all' : ''}`}
+                  title={employeeInfo.profilePicture ? "Click to view full photo" : "No photo available"}
+                >
+                  {employeeInfo.profilePicture ? (
+                    <>
+                      <img src={employeeInfo.profilePicture} alt={employeeInfo.employeeName} className="w-full h-full object-cover" />
+                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <MagnifyingGlassIcon className="w-6 h-6 text-white drop-shadow-md" />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-indigo-400 p-2 text-center">
+                      <UserIcon className="w-10 h-10 mb-1" />
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">No Photo</span>
+                    </div>
+                  )}
                 </div>
+                <span className="text-[11px] font-semibold text-gray-500 mt-2">Employee Photo</span>
               </div>
-              <div className="group">
-                <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
-                  <UserIcon className="h-4 w-4 mr-1 text-purple-400" /> Name
-                </label>
-                <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-purple-200 transition-colors pb-1">
-                  {employeeInfo.employeeName}
+
+              {/* Grid Details */}
+              <div className="flex-grow grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
+                <div className="group">
+                  <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
+                    <IdentificationIcon className="h-4 w-4 mr-1 text-indigo-400" /> Employee ID
+                  </label>
+                  <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-indigo-200 transition-colors pb-1">
+                    {employeeInfo.employeeId}
+                  </div>
                 </div>
-              </div>
-              <div className="group">
-                <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
-                  <BriefcaseIcon className="h-4 w-4 mr-1 text-pink-400" /> Department
-                </label>
-                <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-pink-200 transition-colors pb-1">
-                  {employeeInfo.department}
+                <div className="group">
+                  <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
+                    <UserIcon className="h-4 w-4 mr-1 text-purple-400" /> Name
+                  </label>
+                  <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-purple-200 transition-colors pb-1">
+                    {employeeInfo.employeeName}
+                  </div>
                 </div>
-              </div>
-              <div className="group">
-                <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
-                  <CheckBadgeIcon className="h-4 w-4 mr-1 text-teal-400" /> Position
-                </label>
-                <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-teal-200 transition-colors pb-1">
-                  {employeeInfo.position}
+                <div className="group">
+                  <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
+                    <BriefcaseIcon className="h-4 w-4 mr-1 text-pink-400" /> Department
+                  </label>
+                  <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-pink-200 transition-colors pb-1">
+                    {employeeInfo.department}
+                  </div>
                 </div>
-              </div>
-              <div className="group">
-                <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
-                  <CalendarIcon className="h-4 w-4 mr-1 text-orange-400" /> Date of Joining
-                </label>
-                <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-orange-200 transition-colors pb-1">
-                  {employeeInfo.joinDate ? new Date(employeeInfo.joinDate).toLocaleDateString() : '-'}
+                <div className="group">
+                  <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
+                    <CheckBadgeIcon className="h-4 w-4 mr-1 text-teal-400" /> Position
+                  </label>
+                  <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-teal-200 transition-colors pb-1">
+                    {employeeInfo.position}
+                  </div>
                 </div>
-              </div>
-              <div className="group">
-                <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
-                  <EnvelopeIcon className="h-4 w-4 mr-1 text-blue-400" /> Email
-                </label>
-                <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-blue-200 transition-colors pb-1">
-                  {employeeInfo.email}
+                <div className="group">
+                  <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
+                    <CalendarIcon className="h-4 w-4 mr-1 text-orange-400" /> Date of Joining
+                  </label>
+                  <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-orange-200 transition-colors pb-1">
+                    {employeeInfo.joinDate ? new Date(employeeInfo.joinDate).toLocaleDateString() : '-'}
+                  </div>
+                </div>
+                <div className="group">
+                  <label className="flex items-center text-sm font-semibold text-gray-500 mb-1">
+                    <EnvelopeIcon className="h-4 w-4 mr-1 text-blue-400" /> Email
+                  </label>
+                  <div className="text-gray-900 font-bold text-lg border-b-2 border-transparent group-hover:border-blue-200 transition-colors pb-1">
+                    {employeeInfo.email}
+                  </div>
                 </div>
               </div>
             </div>
@@ -487,127 +574,146 @@ const ExitForm = () => {
             </div>
           </div>
 
-          {/* Assets Handover */}
+          {/* Company Assets Expected for Return (Read-Only from Asset Allocation) */}
           <div className="bg-white rounded-2xl shadow-xl overflow-hidden border border-indigo-100">
             <div className="bg-[#1e2050] px-6 py-4 flex justify-between items-center border-b border-indigo-900/20">
               <h3 className="text-lg font-bold text-white flex items-center">
                 <CheckBadgeIcon className="h-6 w-6 mr-2 text-indigo-300" />
-                Assets Handover
+                Assigned Company Assets (To Be Returned)
               </h3>
-              {formData.status === 'draft' && (
-                <button
-                  type="button"
-                  onClick={handleAddAsset}
-                  className="px-4 py-1.5 bg-white/10 text-white hover:bg-white/20 rounded-lg text-sm font-bold backdrop-blur-sm transition-colors border border-white/20"
-                >
-                  + Add Asset
-                </button>
-              )}
+              <span className="text-xs bg-indigo-900/50 text-indigo-200 px-3 py-1 rounded-full font-medium border border-indigo-700/50">
+                Single Source of Truth: Asset Allocation
+              </span>
             </div>
             
             <div className="p-6">
               <div className="overflow-x-auto rounded-xl border border-gray-200 shadow-sm">
-                <table className="min-w-full divide-y divide-gray-200">
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
                   <thead className="bg-gray-50">
                     <tr>
-                      <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Asset Item</th>
-                      <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Category</th>
-                      <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Serial No.</th>
-                      <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
-                      <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Remarks</th>
-                      {formData.status === 'draft' && (
-                        <th className="px-6 py-4 text-center text-xs font-bold text-gray-500 uppercase tracking-wider">Action</th>
-                      )}
+                      <th className="px-6 py-3.5 text-center text-xs font-bold text-gray-500 uppercase tracking-wider w-12">S.No</th>
+                      <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Asset ID</th>
+                      <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Category</th>
+                      <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Brand & Model / Serial No.</th>
+                      <th className="px-6 py-3.5 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Allocation Date</th>
+                      <th className="px-6 py-3.5 text-center text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-100">
-                    {formData.assetsToReturn.map((asset, index) => (
-                      <tr key={index} className="hover:bg-indigo-50/30 transition-colors">
-                        <td className="px-6 py-4">
-                          <select
-                            value={asset.item}
-                            onChange={(e) => handleAssetChange(index, 'item', e.target.value)}
-                            disabled={formData.status !== 'draft'}
-                            className="w-full rounded-lg border-gray-200 text-sm focus:ring-indigo-500 focus:border-indigo-500 py-2"
-                          >
-                            <option value="">Select Asset</option>
-                            {commonAssets.map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-6 py-4">
-                          <select
-                            value={asset.category || 'Hardware'}
-                            onChange={(e) => handleAssetChange(index, 'category', e.target.value)}
-                            disabled={formData.status !== 'draft'}
-                            className="w-full rounded-lg border-gray-200 text-sm focus:ring-indigo-500 focus:border-indigo-500 py-2"
-                          >
-                            <option value="Hardware">Hardware</option>
-                            <option value="Software">Software</option>
-                            <option value="Access">Access</option>
-                            <option value="Documents">Documents</option>
-                            <option value="Other">Other</option>
-                          </select>
-                        </td>
-                        <td className="px-6 py-4">
-                          <input
-                            type="text"
-                            value={asset.serialNumber || ''}
-                            onChange={(e) => handleAssetChange(index, 'serialNumber', e.target.value)}
-                            disabled={formData.status !== 'draft'}
-                            placeholder="Serial / ID"
-                            className="w-full rounded-lg border-gray-200 text-sm focus:ring-indigo-500 focus:border-indigo-500 py-2"
-                          />
-                        </td>
-                        <td className="px-6 py-4">
-                          <select
-                            value={asset.status || 'Pending'}
-                            onChange={(e) => handleAssetChange(index, 'status', e.target.value)}
-                            disabled={formData.status !== 'draft'}
-                            className="w-full rounded-lg border-gray-200 text-sm focus:ring-indigo-500 focus:border-indigo-500 py-2"
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="Returned">Returned</option>
-                            <option value="Lost">Lost</option>
-                            <option value="Damaged">Damaged</option>
-                          </select>
-                        </td>
-                        <td className="px-6 py-4">
-                          <input
-                            type="text"
-                            value={asset.remarks || ''}
-                            onChange={(e) => handleAssetChange(index, 'remarks', e.target.value)}
-                            disabled={formData.status !== 'draft'}
-                            placeholder="Optional"
-                            className="w-full rounded-lg border-gray-200 text-sm focus:ring-indigo-500 focus:border-indigo-500 py-2"
-                          />
-                        </td>
-                        {formData.status === 'draft' && (
-                          <td className="px-6 py-4 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveAsset(index)}
-                              className="text-red-400 hover:text-red-600 transition-colors p-2 hover:bg-red-50 rounded-full"
-                            >
-                              <TrashIcon className="h-5 w-5" />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                    {formData.assetsToReturn.length === 0 && (
+                    {assignedAssets.length === 0 ? (
                       <tr>
                         <td colSpan="6" className="px-6 py-8 text-center text-sm text-gray-500 italic">
-                          No assets listed. Click "Add Asset" to begin your checklist.
+                          No company assets currently assigned to you. You are clear for asset return!
                         </td>
                       </tr>
+                    ) : (
+                      assignedAssets.map((al, idx) => (
+                        <React.Fragment key={al._id || idx}>
+                          {/* ── Main asset row ── */}
+                          <tr className="hover:bg-indigo-50/30 transition-colors bg-white">
+                            <td className="px-6 py-4 text-center text-gray-500 font-medium">{idx + 1}</td>
+                            <td className="px-6 py-4 font-mono font-bold text-[#1e2050]">{al.assetId}</td>
+                            <td className="px-6 py-4 font-semibold text-gray-800">{al.category || 'Asset'}</td>
+                            <td className="px-6 py-4 text-gray-700">{al.brandName} {al.version || (al.asset && al.asset.version) || ''}</td>
+                            <td className="px-6 py-4 font-mono text-xs text-gray-600">{al.allocatedDate || 'N/A'}</td>
+                            <td className="px-6 py-4 text-center">
+                              <span className={`px-3 py-1 rounded-full text-xs font-bold ${
+                                getAssetClearanceStatus(al.assetId, al.status) === "Returned" ? "bg-green-100 text-green-800 border border-green-200" : "bg-amber-100 text-amber-800 border border-amber-200"
+                              }`}>
+                                {getAssetClearanceStatus(al.assetId, al.status)}
+                              </span>
+                            </td>
+                          </tr>
+                          {/* ── Component sub-rows (Adapter, Charger, Mouse, etc.) ── */}
+                          {al.components && al.components.length > 0 && al.components.map((comp, cIdx) => (
+                            <tr key={`${al._id}-comp-${cIdx}`} className="bg-indigo-50/40 hover:bg-indigo-50/70 transition-colors border-t border-indigo-100/60">
+                              <td className="pl-10 pr-4 py-2.5 text-center text-indigo-300 text-base select-none">↳</td>
+                              <td className="px-6 py-2.5">
+                                <span className="font-mono text-xs text-indigo-700 font-semibold">{comp.assetId || '—'}</span>
+                              </td>
+                              <td className="px-6 py-2.5">
+                                <span className="inline-flex items-center text-xs font-semibold text-indigo-800 bg-indigo-100 border border-indigo-200 px-2.5 py-0.5 rounded-full">
+                                  {comp.category || '—'}
+                                </span>
+                              </td>
+                              <td className="px-6 py-2.5 text-xs text-gray-500">
+                                {comp.serialNumber
+                                  ? <span className="font-mono bg-gray-100 px-2 py-0.5 rounded">SN: {comp.serialNumber}</span>
+                                  : <span className="italic text-gray-400">—</span>}
+                              </td>
+                              <td className="px-6 py-2.5 text-xs text-gray-400 italic">Component of {al.category}</td>
+                              <td className="px-6 py-2.5 text-center">
+                                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                  getAssetClearanceStatus(al.assetId, al.status) === "Returned" ? "bg-green-100 text-green-700 border border-green-200" : "bg-amber-50 text-amber-700 border border-amber-100"
+                                }`}>
+                                  {getAssetClearanceStatus(al.assetId, al.status)}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </React.Fragment>
+                      ))
                     )}
                   </tbody>
                 </table>
               </div>
+              {/* Summary count */}
+              {assignedAssets.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-3 text-xs font-semibold text-gray-600">
+                  <span className="bg-indigo-50 border border-indigo-200 text-indigo-700 px-3 py-1 rounded-full">
+                    Main Assets: {assignedAssets.length}
+                  </span>
+                  <span className="bg-purple-50 border border-purple-200 text-purple-700 px-3 py-1 rounded-full">
+                    Components: {assignedAssets.reduce((sum, al) => sum + (al.components ? al.components.length : 0), 0)}
+                  </span>
+                  <span className="bg-amber-50 border border-amber-200 text-amber-700 px-3 py-1 rounded-full">
+                    Total Items to Return: {assignedAssets.reduce((sum, al) => sum + 1 + (al.components ? al.components.length : 0), 0)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* IT Asset Clearance Status Card (Read-Only) */}
+          {formData.itAssetClearanceInfo && formData.itAssetClearanceInfo.status === 'Completed' && (
+            <div className="bg-white rounded-2xl shadow-xl overflow-hidden border border-emerald-200">
+              <div className="bg-emerald-700 px-6 py-4 flex justify-between items-center text-white">
+                <h3 className="text-lg font-bold flex items-center gap-2">
+                  <CheckBadgeIcon className="h-6 w-6 text-emerald-200" />
+                  IT Asset Clearance
+                </h3>
+                <span className="bg-emerald-800 text-emerald-100 text-xs px-3 py-1 rounded-full font-bold border border-emerald-600">
+                  🟢 Completed
+                </span>
+              </div>
+              <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6 bg-emerald-50/30 text-sm">
+                <div>
+                  <span className="block text-xs font-bold text-gray-500 uppercase tracking-wider">Status</span>
+                  <span className="font-bold text-emerald-700 text-base flex items-center gap-1 mt-1">
+                    🟢 Completed
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-bold text-gray-500 uppercase tracking-wider">Completed By</span>
+                  <span className="font-bold text-gray-800 mt-1 block">
+                    {formData.itAssetClearanceInfo.completedBy || "IT Admin"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-bold text-gray-500 uppercase tracking-wider">Completed Date</span>
+                  <span className="font-mono font-semibold text-gray-800 mt-1 block">
+                    {formData.itAssetClearanceInfo.completedDate || new Date().toLocaleDateString('en-GB')}
+                  </span>
+                </div>
+                <div className="md:col-span-3 bg-white p-4 rounded-xl border border-emerald-200">
+                  <span className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Remarks</span>
+                  <p className="text-gray-700 font-medium">
+                    {formData.itAssetClearanceInfo.remarks || "All assigned company assets have been verified and returned successfully."}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Feedback & Suggestions */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -736,6 +842,40 @@ const ExitForm = () => {
           </button>
         </div>
       </Modal>
+
+      {/* High-Resolution Employee Photo Preview Modal */}
+      {viewingPhotoModal.open && (
+        <div 
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setViewingPhotoModal({ open: false, url: '', name: '', id: '' })}
+        >
+          <div 
+            className="relative bg-white rounded-2xl p-4 shadow-2xl max-w-lg w-full flex flex-col items-center border border-indigo-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-full flex justify-between items-center pb-3 border-b border-gray-100 mb-4 px-2">
+              <div>
+                <h3 className="font-bold text-gray-900 text-lg">{viewingPhotoModal.name}</h3>
+                <p className="text-xs text-indigo-600 font-mono font-medium">ID: {viewingPhotoModal.id || 'N/A'}</p>
+              </div>
+              <button
+                onClick={() => setViewingPhotoModal({ open: false, url: '', name: '', id: '' })}
+                className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+              >
+                <XCircleIcon className="w-7 h-7" />
+              </button>
+            </div>
+            <div className="relative w-full max-h-[70vh] flex items-center justify-center bg-gray-900 rounded-xl overflow-hidden shadow-inner">
+              <img
+                src={viewingPhotoModal.url}
+                alt={viewingPhotoModal.name}
+                className="max-h-[68vh] w-auto object-contain transition-transform duration-300 hover:scale-105"
+              />
+            </div>
+            <p className="text-xs text-gray-400 mt-3 italic">Tap/click anywhere outside to close preview</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

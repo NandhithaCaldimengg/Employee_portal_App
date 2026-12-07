@@ -56,6 +56,7 @@ type RootStackParamList = {
   EmployeeExitForm: undefined;
   ExitApproval: undefined;
   ResumeRepository: undefined;
+  DocumentTemplates: undefined;
   UnifiedHubCalendar: undefined;
   BankOfResumes: undefined;
   Home: undefined;
@@ -207,20 +208,6 @@ const sidebarModulesData: Module[] = [
       },
     ],
   },
-  
-  // 4. Employee Attendance
-  { 
-    name: 'Employee Attendance', 
-    description: 'Attendance tracking', 
-    screen: 'EmployeeAttendance', 
-    icon: 'access-time', 
-    iconFamily: 'MaterialIcons', 
-    category: 'Work & Productivity', 
-    permission: 'attendance_access', 
-    showForRoles: ['admin', 'hr', 'manager'],
-    order: 4
-  },
-  
   // 5. Attendance Approval
   { 
     name: 'Attendance Approval', 
@@ -650,6 +637,19 @@ const sidebarModulesData: Module[] = [
     permission: 'intern_reference', 
     showForRoles: ['admin', 'hr', 'manager'],
     order: 17
+  },
+  
+  // 17.5. Document Templates
+  { 
+    name: 'Document Templates', 
+    description: 'Manage and generate official documents', 
+    screen: 'DocumentTemplates', 
+    icon: 'file-document-outline', 
+    iconFamily: 'MaterialCommunityIcons', 
+    category: 'Company & Resources', 
+    permission: 'document_templates', 
+    showForRoles: ['admin', 'hr', 'director', 'manager', 'projectmanager', 'project_manager'],
+    order: 17.5
   },
   
   // 18. Resume Repository

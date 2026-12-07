@@ -17,7 +17,7 @@ const monthlyPayrollRoutes = require("./routes/monthlyPayroll");
 const loanRoutes = require("./routes/loan.routes");
 
 // Load environment variables
-dotenv.config();
+dotenv.config({ path: path.join(__dirname, ".env") });
 
 // Connect to MongoDB
 connectDB();
@@ -84,6 +84,7 @@ app.use("/api/mail", require("./routes/mail.routes"));
 app.use("/api/compensation", require("./routes/compensationRoutes"));
 app.use("/api/monthly-payroll", monthlyPayrollRoutes);
 app.use("/api/loans", loanRoutes);
+app.use("/api/referral-bonuses", require("./routes/referralBonusRoutes"));
 app.use("/api/holiday-allowances", require("./routes/holidayAllowanceRoutes"));
 app.use("/api/holiday-working-requests", require("./routes/holidayWorkingRequestRoutes"));
 app.use("/api/regional-holidays", require("./routes/regionalHolidayRoutes"));
@@ -112,6 +113,9 @@ app.use("/api/resumes", require("./routes/resume"));
 // Exit Formalities Routes
 app.use("/api/exit-formalities", require("./routes/exitFormalities"));
 
+// Asset Management Routes
+app.use("/api/assets", require("./routes/assetRoutes"));
+
 // Rewards Routes
 app.use("/api/rewards", require("./routes/rewards"));
 
@@ -136,6 +140,9 @@ app.use("/api/celebrations", require("./routes/celebrationRoutes"));
 app.use("/api/notifications", require("./routes/notificationRoutes"));
 app.use("/api/support", require("./routes/supportRoutes"));
 app.use("/api/conference-bookings", require("./routes/conferenceBookingRoutes"));
+app.use("/api/extensions", require("./routes/extensionRoutes"));
+app.use("/api/document-templates", require("./routes/documentTemplateRoutes"));
+app.use("/api/contact-diary", require("./routes/contactDiaryRoutes"));
 
 
 // Base Route
@@ -226,6 +233,9 @@ app.post("/api/hikvision/attendance", async (req, res) => {
 
           if (!personInfo.personCode) continue;
 
+          const personName = personInfo.givenName || personInfo.name || personInfo.personName || "Unknown";
+          const durationSec = Number(item.allDurationTime) || Number(item.normalInfo?.durationTime) || 0;
+
           // 1. Process Check-IN
           if (attendanceInfo.beginTime) {
             const checkInTime = new Date(attendanceInfo.beginTime);
@@ -236,10 +246,11 @@ app.post("/api/hikvision/attendance", async (req, res) => {
               },
               {
                 $set: {
-                  name: personInfo.name || "Unknown",
+                  name: personName,
                   direction: "in",
-                  source: "hikvision_sync",
-                  correspondingInTime: null
+                  source: "hikvision",
+                  correspondingInTime: null,
+                  workDurationSeconds: durationSec > 0 ? durationSec : undefined
                 }
               },
               { upsert: true, new: true }
@@ -257,11 +268,11 @@ app.post("/api/hikvision/attendance", async (req, res) => {
               },
               {
                 $set: {
-                  name: personInfo.name || "Unknown",
+                  name: personName,
                   direction: "out",
-                  source: "hikvision_sync",
+                  source: "hikvision",
                   correspondingInTime: null,
-                  workDurationSeconds: item.allDurationTime
+                  workDurationSeconds: durationSec > 0 ? durationSec : undefined
                 }
               },
               { upsert: true, new: true }
@@ -345,10 +356,12 @@ app.use((err, req, res, next) => {
 const setupTimesheetReminder = require("./cron/timesheetReminder");
 const setupLeaveBalanceSync = require("./cron/leaveBalanceSync");
 const setupAppraisalEffectSync = require("./cron/appraisalEffectSync");
+const setupReferralBonusSync = require("./cron/referralBonusCron");
 
 setupTimesheetReminder();
 setupLeaveBalanceSync();
 setupAppraisalEffectSync();
+setupReferralBonusSync();
 
 // --------------------- START SERVER --------------------- //
 const PORT = process.env.PORT || 5003;

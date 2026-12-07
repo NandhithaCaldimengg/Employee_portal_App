@@ -224,7 +224,7 @@ const RegionalHolidays = () => {
         setManualHolidayDate("");
         setManualHolidayLocation("");
       })
-      .catch(() => { });
+      .catch(() => {});
   };
 
   const onDeleteSavedHoliday = (id) => {
@@ -234,7 +234,7 @@ const RegionalHolidays = () => {
         loadSavedHolidays();
         if (selectedSavedHolidayId === id) setSelectedSavedHolidayId("");
       })
-      .catch(() => { });
+      .catch(() => {});
   };
 
   return (
@@ -442,7 +442,7 @@ const RegionalHolidays = () => {
             <div className="bg-gradient-to-r from-[#262760] to-[#1e2050] px-6 py-5 flex items-center justify-between">
               <div>
                 <h3 className="text-xl font-bold text-white">Add Regional Holiday</h3>
-
+               
               </div>
               <button
                 onClick={() => setIsAddModalOpen(false)}
@@ -454,7 +454,7 @@ const RegionalHolidays = () => {
 
             <div className="p-6 space-y-6">
               <div className="border border-emerald-100 rounded-xl p-4 bg-emerald-50">
-
+               
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Regional Holiday Name</label>
@@ -531,8 +531,9 @@ const RegionalHolidays = () => {
                           key={h.id}
                           type="button"
                           onClick={() => setSelectedSavedHolidayId(h.id)}
-                          className={`w-full text-left px-4 py-3 text-sm flex items-center justify-between gap-3 hover:bg-purple-50 ${selectedSavedHolidayId === h.id ? "bg-purple-50" : ""
-                            }`}
+                          className={`w-full text-left px-4 py-3 text-sm flex items-center justify-between gap-3 hover:bg-purple-50 ${
+                            selectedSavedHolidayId === h.id ? "bg-purple-50" : ""
+                          }`}
                         >
                           <div className="min-w-0">
                             <div className="font-semibold text-gray-900 truncate">{h.name}</div>

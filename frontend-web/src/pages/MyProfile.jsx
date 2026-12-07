@@ -20,6 +20,66 @@ const MyProfile = () => {
   const navigate = useNavigate();
   const [user, setUser] = useState(JSON.parse(sessionStorage.getItem('user') || '{}'));
   
+  const [bloodGroupOptions, setBloodGroupOptions] = useState([
+    { value: '', label: 'Select Blood Group' },
+    { value: 'A+', label: 'A+' },
+    { value: 'A-', label: 'A-' },
+    { value: 'B+', label: 'B+' },
+    { value: 'B-', label: 'B-' },
+    { value: 'O+', label: 'O+' },
+    { value: 'O-', label: 'O-' },
+    { value: 'AB+', label: 'AB+' },
+    { value: 'AB-', label: 'AB-' },
+    { value: 'A1B+', label: 'A1B+' },
+    { value: 'A1B-', label: 'A1B-' }
+  ]);
+  const [showAddBloodGroup, setShowAddBloodGroup] = useState(false);
+  const [newBloodGroup, setNewBloodGroup] = useState('');
+
+  const [designationOptions, setDesignationOptions] = useState([
+    { value: '', label: 'Select Designation' },
+    { value: 'Managing Director (MD)', label: 'Managing Director (MD)' },
+    { value: 'General Manager (GM)', label: 'General Manager (GM)' },
+    { value: 'Branch Manager', label: 'Branch Manager' },
+    { value: 'Admin Manager', label: 'Admin Manager' },
+    { value: 'Office Assistant', label: 'Office Assistant' },
+    { value: 'IT Admin', label: 'IT Admin' },
+    { value: 'Trainee', label: 'Trainee' },
+    { value: 'System Engineer', label: 'System Engineer' },
+    { value: 'Sr.Engineer', label: 'Sr.Engineer' },
+    { value: 'Jr.Engineer', label: 'Jr.Engineer' },
+    { value: 'Sr. Modeler', label: 'Sr. Modeler' },
+    { value: 'Jr. Modeler', label: 'Jr. Modeler' },
+    { value: 'Modeler', label: 'Modeler' },
+    { value: 'Sr. Checker', label: 'Sr. Checker' },
+    { value: 'Jr. Checker', label: 'Jr. Checker' },
+    { value: 'Sr. Detailer', label: 'Sr. Detailer' },
+    { value: 'Jr. Detailer', label: 'Jr. Detailer' },
+    { value: 'Detailer', label: 'Detailer' },
+    { value: 'Project Manager', label: 'Project Manager' },
+    { value: 'Sr Project Manager', label: 'Sr Project Manager' },
+    { value: 'Asst Project Manager', label: 'Asst Project Manager' },
+    { value: 'Delivery Manager', label: 'Delivery Manager' },
+    { value: 'Team Lead', label: 'Team Lead' },
+    { value: 'Sr Team Lead', label: 'Sr Team Lead' },
+    { value: 'Jr Team Lead', label: 'Jr Team Lead' },
+    { value: 'Project Co-Ordinator', label: 'Project Co-Ordinator' },
+    { value: 'Software Developer', label: 'Software Developer' },
+    { value: 'HR Executive', label: 'HR Executive' },
+    { value: 'Accountant', label: 'Accountant' },
+    { value: 'Sales Executive', label: 'Sales Executive' },
+    { value: 'Marketing Manager', label: 'Marketing Manager' },
+    { value: 'Operations Manager', label: 'Operations Manager' },
+    { value: 'Quality Analyst', label: 'Quality Analyst' },
+    { value: 'Technical Support', label: 'Technical Support' },
+    { value: 'Network Engineer', label: 'Network Engineer' },
+    { value: 'Database Administrator', label: 'Database Administrator' },
+    { value: 'Business Analyst', label: 'Business Analyst' },
+    { value: 'Consultant', label: 'Consultant' }
+  ]);
+  const [showAddDesignation, setShowAddDesignation] = useState(false);
+  const [newDesignation, setNewDesignation] = useState('');
+
   // Profile form state
   const [formData, setFormData] = useState({
     // Personal Information
@@ -88,6 +148,11 @@ const MyProfile = () => {
   const [allowSubmit, setAllowSubmit] = useState(false);
   const { notification, showSuccess, showError, hideNotification } = useNotification();
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [removeProfilePicture, setRemoveProfilePicture] = useState(false);
+  const [showImageModal, setShowImageModal] = useState(false);
+
   const parseAddress = (addr) => {
     if (!addr || typeof addr !== 'string') {
       return { line: '', city: '', state: '', pincode: '' };
@@ -127,6 +192,47 @@ const MyProfile = () => {
     return `${y}-${m}-${da}`;
   };
 
+  const calculateServiceYears = (dateOfJoining) => {
+    if (!dateOfJoining) return '';
+    let joinDate = new Date(dateOfJoining);
+    if (isNaN(joinDate.getTime())) {
+      const s = String(dateOfJoining).trim();
+      const parts = s.split(/[-/]/);
+      if (parts.length === 3) {
+        if (parts[0].length === 4) {
+          joinDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+        } else if (parts[2].length === 4) {
+          joinDate = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+        }
+      }
+    }
+    if (isNaN(joinDate.getTime())) return '';
+
+    const today = new Date();
+    let months = (today.getFullYear() - joinDate.getFullYear()) * 12;
+    months -= joinDate.getMonth();
+    months += today.getMonth();
+
+    if (today.getDate() < joinDate.getDate()) {
+      months--;
+    }
+
+    if (months < 0) months = 0;
+
+    const years = Math.floor(months / 12);
+    const remainingMonths = months % 12;
+
+    let result = '';
+    if (years > 0) result += `${years} year${years > 1 ? 's' : ''}`;
+    if (remainingMonths > 0) {
+      if (result) result += ' ';
+      result += `${remainingMonths} month${remainingMonths > 1 ? 's' : ''}`;
+    }
+    if (!result) result = 'Less than a month';
+
+    return result;
+  };
+
   // Populate form data
   useEffect(() => {
     const load = async () => {
@@ -134,6 +240,7 @@ const MyProfile = () => {
         employeeId: user.employeeId || '',
         name: user.name || '',
         dateOfBirth: user.dateOfBirth || '',
+        originalDateOfBirth: user.originalDateOfBirth || '',
         qualification: user.qualification || '',
         bloodGroup: user.bloodGroup || '',
         location: user.location || '',
@@ -156,6 +263,7 @@ const MyProfile = () => {
         nationality: user.nationality || 'Indian',
         contactNumber: user.contactNumber || user.mobileNo || '',
         email: user.email || '',
+        officialEmail: user.officialEmail || '',
         guardianName: user.guardianName || '',
         pan: user.pan || '',
         aadhaar: user.aadhaar || '',
@@ -174,8 +282,30 @@ const MyProfile = () => {
         bankName: user.bankName || '',
         bankAccount: user.bankAccount || '',
         branch: user.branch || '',
-        ifsc: user.ifsc || ''
+        ifsc: user.ifsc || '',
+        photo: user.photo || user.profilePicture || '',
+        profilePicture: user.profilePicture || user.photo || ''
       };
+
+      if (user.bloodGroup) {
+        const bgVal = user.bloodGroup.trim().toUpperCase();
+        setBloodGroupOptions(prev => {
+          if (bgVal && !prev.some(opt => opt.value === bgVal)) {
+            return [...prev, { value: bgVal, label: bgVal }];
+          }
+          return prev;
+        });
+      }
+
+      if (user.designation) {
+        const desVal = user.designation.trim();
+        setDesignationOptions(prev => {
+          if (desVal && !prev.some(opt => opt.value === desVal)) {
+            return [...prev, { value: desVal, label: desVal }];
+          }
+          return prev;
+        });
+      }
       
       try {
         setLoading(true);
@@ -183,12 +313,31 @@ const MyProfile = () => {
         const emp = res.data;
         if (emp && emp.employeeId) {
           setEmployeeDoc(emp);
+          if (emp.bloodGroup) {
+            const bgVal = emp.bloodGroup.trim().toUpperCase();
+            setBloodGroupOptions(prev => {
+              if (bgVal && !prev.some(opt => opt.value === bgVal)) {
+                return [...prev, { value: bgVal, label: bgVal }];
+              }
+              return prev;
+            });
+          }
+          if (emp.designation) {
+            const desVal = emp.designation.trim();
+            setDesignationOptions(prev => {
+              if (desVal && !prev.some(opt => opt.value === desVal)) {
+                return [...prev, { value: desVal, label: desVal }];
+              }
+              return prev;
+            });
+          }
           const perm = parseAddress(emp.permanentAddress);
           const curr = parseAddress(emp.currentAddress);
           const mappedData = {
             employeeId: emp.employeeId || base.employeeId,
             name: emp.name || emp.employeename || base.name,
             dateOfBirth: toInputDate(emp.dateOfBirth || emp.dob) || toInputDate(base.dateOfBirth),
+            originalDateOfBirth: toInputDate(emp.originalDateOfBirth) || toInputDate(base.originalDateOfBirth),
             qualification: emp.qualification || emp.highestQualification || base.qualification,
             bloodGroup: emp.bloodGroup || base.bloodGroup,
             location: emp.location || base.location,
@@ -209,6 +358,7 @@ const MyProfile = () => {
             nationality: emp.nationality || base.nationality,
             contactNumber: emp.contactNumber || base.contactNumber,
             email: emp.email || base.email,
+            officialEmail: emp.officialEmail || base.officialEmail,
             guardianName: emp.guardianName || base.guardianName,
             pan: emp.pan || base.pan,
             aadhaar: emp.aadhaar || base.aadhaar,
@@ -219,7 +369,7 @@ const MyProfile = () => {
             dateOfJoining: toInputDate(emp.dateOfJoining || emp.dateofjoin) || toInputDate(base.dateOfJoining),
             previousExperience: emp.previousExperience || base.previousExperience,
             previousOrganizations: emp.previousOrganizations || base.previousOrganizations,
-            currentExperience: emp.currentExperience || base.currentExperience,
+            currentExperience: calculateServiceYears(emp.dateOfJoining || emp.dateofjoin || base.dateOfJoining) || emp.currentExperience || base.currentExperience,
             status: emp.status || base.status,
             exitDate: toInputDate(emp.exitDate) || base.exitDate,
             exitReason: emp.exitReason || base.exitReason,
@@ -227,7 +377,9 @@ const MyProfile = () => {
             bankName: emp.bankName || base.bankName,
             bankAccount: emp.bankAccount || base.bankAccount,
             branch: emp.branch || base.branch,
-            ifsc: emp.ifsc || base.ifsc
+            ifsc: emp.ifsc || base.ifsc,
+            photo: emp.photo !== undefined ? emp.photo : (emp.profilePicture !== undefined ? emp.profilePicture : base.photo),
+            profilePicture: emp.profilePicture !== undefined ? emp.profilePicture : (emp.photo !== undefined ? emp.photo : base.profilePicture)
           };
           setMaritalStatus(mappedData.maritalStatus || 'single');
           if (mappedData.previousOrganizations && mappedData.previousOrganizations.length > 0) {
@@ -378,6 +530,20 @@ const MyProfile = () => {
     setErrors((prev) => ({ ...prev, [field]: err }));
   };
 
+  const handleSaveBloodGroup = () => {
+    const val = newBloodGroup.trim().toUpperCase();
+    if (!val) return;
+    setBloodGroupOptions(prev => {
+      if (!prev.some(opt => opt.value === val)) {
+        return [...prev, { value: val, label: val }];
+      }
+      return prev;
+    });
+    handleInputChange('bloodGroup', val);
+    setShowAddBloodGroup(false);
+    setNewBloodGroup('');
+  };
+
   const handleOrganizationChange = (index, field, value) => {
     let newValue = value;
     if (field === 'organization') {
@@ -427,22 +593,45 @@ const MyProfile = () => {
     }
     const finalData = {
       ...formData,
-      // Ensure compatibility with different backend field names by including aliases
       name: formData.name,
       employeename: formData.name,
+      originalDateOfBirth: formData.originalDateOfBirth,
       qualification: formData.qualification,
       highestQualification: formData.qualification,
+      officialEmail: formData.officialEmail,
+      currentExperience: formData.currentExperience,
+      profilePicture: formData.profilePicture,
       previousOrganizations: organizations
     };
+    delete finalData.photo;
+
+    const payload = new FormData();
+    Object.keys(finalData).forEach(key => {
+      if (key === 'photo') return;
+      if (key === 'previousOrganizations') {
+        payload.append(key, JSON.stringify(finalData[key] || []));
+      } else if (finalData[key] !== null && finalData[key] !== undefined) {
+        payload.append(key, finalData[key]);
+      }
+    });
+
+    if (selectedFile) {
+      payload.append('profilePictureFile', selectedFile);
+    } else if (removeProfilePicture) {
+      payload.append('removeProfilePicture', 'true');
+      payload.append('profilePicture', '');
+    }
+
     try {
+      let res;
       const hasUserAccess = Array.isArray(user.permissions) && user.permissions.includes('user_access');
       if (hasUserAccess && employeeDoc && employeeDoc._id) {
-        // If user has admin access and is editing a linked employee doc, update it via ID
-        await employeeAPI.updateEmployee(employeeDoc._id, finalData);
+        res = await employeeAPI.updateEmployee(employeeDoc._id, payload);
       } else {
-        // Otherwise use the "me" endpoint which uses the logged-in user's employeeId
-        await employeeAPI.updateMyProfile(finalData);
+        res = await employeeAPI.updateMyProfile(payload);
       }
+
+      const updatedEmp = res?.data;
       const updatedUser = {
         ...user,
         name: finalData.name || user.name,
@@ -450,80 +639,47 @@ const MyProfile = () => {
         employeeId: finalData.employeeId || user.employeeId,
         designation: finalData.designation || user.designation,
         division: finalData.division || user.division,
-        status: finalData.status || user.status
+        status: finalData.status || user.status,
+        profilePicture: updatedEmp?.profilePicture || ''
       };
+      delete updatedUser.photo;
+
       sessionStorage.setItem('user', JSON.stringify(updatedUser));
+      sessionStorage.removeItem('cached_employees');
       setUser(updatedUser);
       showSuccess('Profile updated successfully!');
       setSaveModalOpen(true);
       
       // Refresh the employee data
       try {
-        const res = await employeeAPI.getMyProfile();
-        setEmployeeDoc(res.data);
+        const refreshRes = await employeeAPI.getMyProfile();
+        if (refreshRes.data) {
+          setEmployeeDoc(refreshRes.data);
+          const emp = refreshRes.data;
+          setPreviewUrl(emp.profilePicture || '');
+          setSelectedFile(null);
+          setRemoveProfilePicture(false);
+          setFormData(prev => ({
+            ...prev,
+            profilePicture: emp.profilePicture || ''
+          }));
+        }
       } catch (err) {
         console.error("Error refreshing profile:", err);
       }
     } catch (error) {
       console.error('Error updating profile:', error);
-      showError('Failed to update profile. Please try again.');
+      const serverMsg = error.response?.data?.message ||
+                        (Array.isArray(error.response?.data?.errors) && error.response.data.errors.map(e => `${e.field || ''}: ${e.message}`).join(', ')) ||
+                        error.message ||
+                        'Failed to update profile. Please try again.';
+      showError(serverMsg);
     }
     setAllowSubmit(false);
   };
 
   // Options for dropdowns
-  const designationOptions = [
-    { value: '', label: 'Select Designation' },
-    { value: 'Managing Director (MD)', label: 'Managing Director (MD)' },
-    { value: 'General Manager (GM)', label: 'General Manager (GM)' },
-    { value: 'Branch Manager', label: 'Branch Manager' },
-    { value: 'Admin Manager', label: 'Admin Manager' },
-    { value: 'Office Assistant', label: 'Office Assistant' },
-    { value: 'IT Admin', label: 'IT Admin' },
-    { value: 'Trainee', label: 'Trainee' },
-    { value: 'System Engineer', label: 'System Engineer' },
-    { value: 'Sr.Engineer', label: 'Sr.Engineer' },
-    { value: 'Jr.Engineer', label: 'Jr.Engineer' },
-    { value: 'Sr. Modeler', label: 'Sr. Modeler' },
-    { value: 'Jr. Modeler', label: 'Jr. Modeler' },
-    { value: 'Modeler', label: 'Modeler' },
-    { value: 'Sr. Checker', label: 'Sr. Checker' },
-    { value: 'Jr. Checker', label: 'Jr. Checker' },
-    { value: 'Sr. Detailer', label: 'Sr. Detailer' },
-    { value: 'Jr. Detailer', label: 'Jr. Detailer' },
-    { value: 'Detailer', label: 'Detailer' },
-    { value: 'Project Manager', label: 'Project Manager' },
-    { value: 'Sr Project Manager', label: 'Sr Project Manager' },
-    { value: 'Asst Project Manager', label: 'Asst Project Manager' },
-    { value: 'Team Lead', label: 'Team Lead' },
-    { value: 'Sr Team Lead', label: 'Sr Team Lead' },
-    { value: 'Jr Team Lead', label: 'Jr Team Lead' },
-    { value: 'Project Co-Ordinator', label: 'Project Co-Ordinator' },
-    { value: 'Software Developer', label: 'Software Developer' },
-    { value: 'HR Executive', label: 'HR Executive' },
-    { value: 'Accountant', label: 'Accountant' },
-    { value: 'Sales Executive', label: 'Sales Executive' },
-    { value: 'Marketing Manager', label: 'Marketing Manager' },
-    { value: 'Operations Manager', label: 'Operations Manager' },
-    { value: 'Quality Analyst', label: 'Quality Analyst' },
-    { value: 'Technical Support', label: 'Technical Support' },
-    { value: 'Network Engineer', label: 'Network Engineer' },
-    { value: 'Database Administrator', label: 'Database Administrator' },
-    { value: 'Business Analyst', label: 'Business Analyst' },
-    { value: 'Consultant', label: 'Consultant' }
-  ];
 
-  const bloodGroupOptions = [
-    { value: '', label: 'Select Blood Group' },
-    { value: 'A+', label: 'A+' },
-    { value: 'A-', label: 'A-' },
-    { value: 'B+', label: 'B+' },
-    { value: 'B-', label: 'B-' },
-    { value: 'O+', label: 'O+' },
-    { value: 'O-', label: 'O-' },
-    { value: 'AB+', label: 'AB+' },
-    { value: 'AB-', label: 'AB-' }
-  ];
 
   const divisionOptions = [
     { value: '', label: 'Select Division' },
@@ -573,7 +729,8 @@ const MyProfile = () => {
       if (!v.includes('@')) return 'Email must include @';
     }
     if (field === 'emergencyContact') {
-      if (!/^\d{10}$/.test(v)) return 'Must be 10 digits';
+      if (v && !/^\d{10}$/.test(v)) return 'Must be 10 digits';
+      return '';
     }
     if (field === 'guardianName') {
       if (v && !/^[A-Za-z\s]+$/.test(v)) return 'Only alphabetic characters allowed';
@@ -605,7 +762,6 @@ const MyProfile = () => {
       if (!formData.bloodGroup) e.bloodGroup = 'Blood group is required';
       e.contactNumber = validateField('contactNumber', formData.contactNumber);
       e.email = validateField('email', formData.email);
-      e.emergencyContact = validateField('emergencyContact', formData.emergencyContact);
       if (!formData.permanentAddressLine) e.permanentAddressLine = 'Address line is required';
       if (!formData.permanentCity) e.permanentCity = 'City is required';
       if (!formData.permanentState) e.permanentState = 'State is required';
@@ -736,7 +892,93 @@ const MyProfile = () => {
                     <UserIcon className={`h-5 w-5 ${sectionColors.personal.icon} mr-2`} />
                     <h3 className={`font-medium ${sectionColors.personal.title}`}>Personal Information</h3>
                   </div>
-                  
+
+                  {/* Passport Size Photo Upload */}
+                  <div className="mb-6 p-4 bg-white rounded-xl border border-blue-200 shadow-sm flex flex-col sm:flex-row items-center gap-6">
+                    <div className="flex flex-col items-center">
+                      <span className="text-xs font-bold text-blue-900 uppercase tracking-wider mb-2">Passport Photo (3.5 × 4.5 cm)</span>
+                      <div className="w-[105px] h-[135px] border-2 border-dashed border-blue-400 rounded-lg overflow-hidden bg-slate-100 flex items-center justify-center relative group shadow-inner">
+                        {(previewUrl || formData.profilePicture) && !removeProfilePicture ? (
+                          <div 
+                            className="w-full h-full relative cursor-pointer group"
+                            onClick={() => setShowImageModal(true)}
+                            title="Click to view full size photo"
+                          >
+                            <img
+                              src={previewUrl || formData.profilePicture}
+                              alt="Passport Size Photo"
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[11px] font-semibold gap-1 backdrop-blur-[1px]">
+                              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" />
+                              </svg>
+                              <span>Enlarge</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-center p-2">
+                            <UserIcon className="h-10 w-10 text-gray-400 mx-auto mb-1" />
+                            <span className="text-[10px] text-gray-500 font-medium leading-tight block">No Photo Selected</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 space-y-2 text-center sm:text-left">
+                      <h5 className="text-sm font-semibold text-gray-800">Upload Your Passport Photo</h5>
+                      <p className="text-xs text-gray-500 max-w-md">
+                        Please upload a clear, front-facing passport size photograph. Supported formats: JPG, JPEG, PNG, WEBP (Max 5MB).
+                      </p>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <label className="cursor-pointer inline-flex items-center px-4 py-2 bg-[#262760] text-white text-xs font-semibold rounded-lg hover:bg-[#1f204d] transition-colors shadow-sm">
+                          <span>Choose Passport Photo</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/jpg,image/png,image/webp"
+                            className="hidden"
+                            onClick={(e) => { e.target.value = null; }}
+                            onChange={(e) => {
+                              const file = e.target.files[0];
+                              if (file) {
+                                const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+                                if (!allowedTypes.includes(file.type.toLowerCase())) {
+                                  alert('Please select a valid image format (JPG, JPEG, PNG, WEBP).');
+                                  return;
+                                }
+                                if (file.size > 5 * 1024 * 1024) {
+                                  alert('Image file size should be less than 5MB');
+                                  return;
+                                }
+                                setSelectedFile(file);
+                                setPreviewUrl(URL.createObjectURL(file));
+                                setRemoveProfilePicture(false);
+                              }
+                            }}
+                          />
+                        </label>
+                        {((previewUrl || formData.profilePicture) && !removeProfilePicture) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedFile(null);
+                              setPreviewUrl('');
+                              setRemoveProfilePicture(true);
+                              setFormData(prev => ({
+                                ...prev,
+                                photo: '',
+                                profilePicture: ''
+                              }));
+                            }}
+                            className="text-xs text-red-600 hover:text-red-800 font-semibold px-3 py-2 border border-red-200 rounded-lg bg-red-50 hover:bg-red-100 transition-colors"
+                          >
+                            Remove Photo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm text-gray-700 mb-1">
@@ -808,20 +1050,73 @@ const MyProfile = () => {
 
                     <div>
                       <label className="block text-sm text-gray-700 mb-1">
-                        Blood Group <span className="text-red-600">*</span>
+                        Original Date of Birth
                       </label>
-                      <select
-                        value={formData.bloodGroup}
-                        onChange={(e) => handleInputChange('bloodGroup', e.target.value)}
-                        required
-                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none text-sm ${errors.bloodGroup ? 'border-red-500 focus:ring-1 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-1 focus:ring-blue-500 focus:border-blue-500'}`}
-                      >
-                        {bloodGroupOptions.map(option => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
+                      <input
+                        type="date"
+                        value={formData.originalDateOfBirth || ''}
+                        onChange={(e) => handleInputChange('originalDateOfBirth', e.target.value)}
+                        max={new Date().toISOString().split('T')[0]}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none text-sm focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="block text-sm text-gray-700">
+                          Blood Group <span className="text-red-600">*</span>
+                        </label>
+                        {!showAddBloodGroup && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAddBloodGroup(true)}
+                            className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                          >
+                            <PlusIcon className="w-3.5 h-3.5" /> Add Custom
+                          </button>
+                        )}
+                      </div>
+                      {showAddBloodGroup ? (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="E.G., A1B+"
+                            value={newBloodGroup}
+                            onChange={(e) => setNewBloodGroup(e.target.value)}
+                            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 uppercase bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSaveBloodGroup}
+                            className="px-3.5 py-2 bg-gradient-to-r from-blue-500 to-indigo-500 text-white rounded-lg text-sm font-semibold hover:opacity-95 transition-opacity"
+                          >
+                            Add
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAddBloodGroup(false);
+                              setNewBloodGroup('');
+                            }}
+                            className="px-3.5 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-200 transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          value={formData.bloodGroup}
+                          onChange={(e) => handleInputChange('bloodGroup', e.target.value)}
+                          required
+                          className={`w-full px-3 py-2 border rounded-lg focus:outline-none text-sm ${errors.bloodGroup ? 'border-red-500 focus:ring-1 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-1 focus:ring-blue-500 focus:border-blue-500'}`}
+                        >
+                          {bloodGroupOptions.map(option => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {errors.bloodGroup && <p className="text-xs text-red-600 mt-1">{errors.bloodGroup}</p>}
                     </div>
 
@@ -937,17 +1232,29 @@ const MyProfile = () => {
 
                     <div>
                       <label className="block text-sm text-gray-700 mb-1">
-                        Emergency Contact <span className="text-red-600">*</span>
+                        Official Email
+                      </label>
+                      <input
+                        type="email"
+                        value={formData.officialEmail || ''}
+                        onChange={(e) => handleInputChange('officialEmail', e.target.value)}
+                        maxLength={50}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none text-sm focus:ring-1 focus:ring-green-500 focus:border-green-500"
+                        placeholder="official.email@caldim.com"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm text-gray-700 mb-1">
+                        Emergency Contact <span className="text-xs text-gray-500 font-normal ml-1">(Set by Admin)</span>
                       </label>
                       <input
                         type="tel"
                         value={formData.emergencyContact}
-                        onChange={(e) => handleInputChange('emergencyContact', e.target.value)}
-                        required
-                        className={`w-full px-3 py-2 border rounded-lg focus:outline-none text-sm ${errors.emergencyContact ? 'border-red-500 focus:ring-1 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-1 focus:ring-green-500 focus:border-green-500'}`}
-                        placeholder="Emergency contact number"
+                        disabled
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none text-sm bg-gray-100 cursor-not-allowed text-gray-700"
+                        placeholder="Set by Admin in Employee Management"
                       />
-                      {errors.emergencyContact && <p className="text-xs text-red-600 mt-1">{errors.emergencyContact}</p>}
                     </div>
 
                     <div>
@@ -1254,6 +1561,19 @@ const MyProfile = () => {
 
                     <div>
                       <label className="block text-sm text-gray-700 mb-1">
+                        Current Experience
+                      </label>
+                      <input
+                        type="text"
+                        value={calculateServiceYears(formData.dateOfJoining) || formData.currentExperience || ''}
+                        disabled
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-1 focus:ring-cyan-500 focus:border-cyan-500 focus:outline-none text-sm bg-gray-100 cursor-not-allowed font-medium text-gray-800"
+                        placeholder="Calculated automatically"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm text-gray-700 mb-1">
                         Location <span className="text-red-600">*</span>
                       </label>
                       <select
@@ -1540,6 +1860,49 @@ const MyProfile = () => {
         </div>
       </div>
     </Modal>
+
+    {/* Large Photo Preview Modal */}
+    {showImageModal && (previewUrl || formData.profilePicture) && !removeProfilePicture && (
+      <div 
+        className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-50 p-4 transition-all duration-300 animate-fadeIn"
+        onClick={() => setShowImageModal(false)}
+      >
+        <div 
+          className="relative max-w-4xl max-h-[90vh] bg-white/10 p-3 sm:p-5 rounded-3xl border border-white/20 shadow-2xl overflow-hidden flex flex-col items-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Close Button */}
+          <button
+            type="button"
+            onClick={() => setShowImageModal(false)}
+            className="absolute top-4 right-4 bg-black/60 hover:bg-red-600 text-white rounded-full p-2.5 transition-all shadow-lg focus:outline-none z-10 hover:scale-110"
+            title="Close Preview"
+          >
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+
+          {/* Header Info */}
+          <div className="w-full text-center pb-3 text-white/90 font-semibold text-sm sm:text-base border-b border-white/10 mb-3 pr-10">
+            {formData.name || user.name || 'Profile Photo'} {formData.employeeId ? `(${formData.employeeId})` : ''}
+          </div>
+
+          {/* Large Image Container */}
+          <div className="relative overflow-hidden rounded-2xl flex items-center justify-center bg-black/40 p-2">
+            <img
+              src={previewUrl || formData.profilePicture}
+              alt={formData.name || "Passport Size Photo"}
+              className="max-h-[75vh] max-w-[85vw] sm:max-w-xl object-contain rounded-xl shadow-2xl border-2 border-white/20"
+            />
+          </div>
+
+          <div className="pt-3 text-xs text-white/70 font-medium flex items-center gap-2">
+            <span>Tap anywhere outside to close</span>
+          </div>
+        </div>
+      </div>
+    )}
     </>
   );
 };

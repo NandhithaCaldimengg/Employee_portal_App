@@ -42,12 +42,12 @@ const SIDEBAR_WIDTH = Math.min(wp(73), scale(300));
 
 const GlobalSidebar = () => {
   const navigation = useNavigation();
-  const { 
-    isSidebarOpen, 
-    toggleSidebar, 
-    slideAnim, 
-    sidebarModules, 
-    userRole, 
+  const {
+    isSidebarOpen,
+    toggleSidebar,
+    slideAnim,
+    sidebarModules,
+    userRole,
     userPermissions,
     closeSidebar,
     clearUser
@@ -72,12 +72,12 @@ const GlobalSidebar = () => {
 
   const handleLogout = () => {
     Alert.alert(
-      'Logout', 
-      'Are you sure you want to logout?', 
+      'Logout',
+      'Are you sure you want to logout?',
       [
         { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Logout', 
+        {
+          text: 'Logout',
           onPress: async () => {
             try {
               closeSidebar();
@@ -94,7 +94,7 @@ const GlobalSidebar = () => {
                 routes: [{ name: 'Login' as any }],
               });
             }
-          } 
+          }
         }
       ],
       { cancelable: true }
@@ -110,12 +110,12 @@ const GlobalSidebar = () => {
       animationType="none"
       onRequestClose={toggleSidebar}
     >
-      <TouchableOpacity 
-        activeOpacity={1} 
-        onPress={toggleSidebar} 
+      <TouchableOpacity
+        activeOpacity={1}
+        onPress={toggleSidebar}
         style={styles.overlay}
       >
-        <Animated.View 
+        <Animated.View
           style={[styles.sidebar, { transform: [{ translateX: slideAnim }] }]}
           onStartShouldSetResponder={() => true}
         >
@@ -134,7 +134,7 @@ const GlobalSidebar = () => {
             {sidebarModules.map((module, index) => {
               if (module.hasDropdown) {
                 if (!module.children || module.children.length === 0) return null;
-                
+
                 return (
                   <View key={module.name}>
                     <TouchableOpacity
@@ -149,10 +149,10 @@ const GlobalSidebar = () => {
                         )}
                       </View>
                       <Text style={styles.sidebarMenuText} numberOfLines={1}>{module.name}</Text>
-                      <Icon 
-                        name={expandedDropdowns[module.name] ? "expand-less" : "expand-more"} 
-                        size={ICON_SIZE.md} 
-                        color={COLORS.white} 
+                      <Icon
+                        name={expandedDropdowns[module.name] ? "expand-less" : "expand-more"}
+                        size={ICON_SIZE.md}
+                        color={COLORS.white}
                       />
                     </TouchableOpacity>
                     {expandedDropdowns[module.name] && module.children.map((child: any, idx: number) => (
@@ -192,7 +192,7 @@ const GlobalSidebar = () => {
                 );
               }
             })}
-            
+
             <TouchableOpacity
               onPress={handleLogout}
               style={[styles.sidebarMenuItem, styles.logoutItem]}

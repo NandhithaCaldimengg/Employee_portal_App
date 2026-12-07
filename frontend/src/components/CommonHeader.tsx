@@ -1,5 +1,5 @@
 // components/CommonHeader.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,12 +8,13 @@ import {
   StatusBar,
   Platform,
   Modal,
+  Image,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSidebar } from '../context/SidebarContext';
-import { notificationAPI } from '../services/api';
+import { notificationAPI, employeeAPI } from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LinearGradient from 'react-native-linear-gradient';
 import {
@@ -69,11 +70,31 @@ const CommonHeader: React.FC<CommonHeaderProps> = ({
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [userProfile, setUserProfile] = useState<any>(null);
 
-  useEffect(() => {
-    AsyncStorage.getItem('user').then(str => {
-      if (str) setUserProfile(JSON.parse(str));
-    });
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      AsyncStorage.getItem('user').then(async str => {
+        if (str) {
+          const parsedUser = JSON.parse(str);
+          setUserProfile(parsedUser);
+          
+          try {
+            const res = await employeeAPI.getMyProfile();
+            if (res.data) {
+              const emp = res.data;
+              const updatedUser = {
+                ...parsedUser,
+                profilePicture: emp.profilePicture || '',
+              };
+              setUserProfile(updatedUser);
+              await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+            }
+          } catch (e) {
+            console.log('Error syncing profile in CommonHeader:', e);
+          }
+        }
+      });
+    }, [])
+  );
 
   useEffect(() => {
     if (showNotification) {
@@ -178,9 +199,16 @@ const CommonHeader: React.FC<CommonHeaderProps> = ({
             style={styles.avatarButton}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.avatarButtonText}>
-              {userProfile?.name?.charAt(0)?.toUpperCase() || 'U'}
-            </Text>
+            {userProfile?.profilePicture ? (
+              <Image 
+                source={{ uri: userProfile.profilePicture }} 
+                style={styles.avatarImage} 
+              />
+            ) : (
+              <Text style={styles.avatarButtonText}>
+                {userProfile?.name?.charAt(0)?.toUpperCase() || 'U'}
+              </Text>
+            )}
           </TouchableOpacity>
         </View>
       </View>
@@ -222,9 +250,16 @@ const CommonHeader: React.FC<CommonHeaderProps> = ({
               }}
             >
               <View style={styles.dropdownAvatar}>
-                <Text style={styles.dropdownAvatarText}>
-                  {userProfile?.name?.charAt(0)?.toUpperCase() || 'U'}
-                </Text>
+                {userProfile?.profilePicture ? (
+                  <Image 
+                    source={{ uri: userProfile.profilePicture }} 
+                    style={styles.dropdownAvatarImage} 
+                  />
+                ) : (
+                  <Text style={styles.dropdownAvatarText}>
+                    {userProfile?.name?.charAt(0)?.toUpperCase() || 'U'}
+                  </Text>
+                )}
               </View>
               <View style={styles.dropdownUserInfo}>
                 <Text style={styles.dropdownGreeting}>{getGreeting()}</Text>
@@ -418,6 +453,18 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     fontSize: 14,
     fontWeight: '500',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 16,
+    resizeMode: 'cover',
+  },
+  dropdownAvatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 24,
+    resizeMode: 'cover',
   },
 });
 

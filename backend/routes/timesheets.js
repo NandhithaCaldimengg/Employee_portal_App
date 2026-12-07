@@ -2,8 +2,10 @@ const express = require("express");
 const Timesheet = require("../models/Timesheet");
 const AdminTimesheet = require("../models/AdminTimesheet");
 const SpecialPermission = require("../models/SpecialPermission");
+const LeaveApplication = require("../models/LeaveApplication");
 const Employee = require("../models/Employee");
 const Notification = require("../models/Notification");
+const notificationService = require("../services/notificationService");
 const User = require("../models/User");
 const auth = require("../middleware/auth");
 const checkActiveEmployee = require("../middleware/checkActiveEmployee");
@@ -19,12 +21,12 @@ router.use(auth);
 
 // Create mailer transport
 const mailer = nodemailer.createTransport({
-  host: process.env.EMAIL_HOST,
-  port: Number(process.env.EMAIL_PORT) || 465,
-  secure: (Number(process.env.EMAIL_PORT) || 465) === 465,
+  host: process.env.SMTP_HOST || process.env.EMAIL_HOST,
+  port: Number(process.env.SMTP_PORT || process.env.EMAIL_PORT) || 465,
+  secure: Number(process.env.SMTP_PORT || process.env.EMAIL_PORT || 465) === 465,
   auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS
+    user: process.env.SMTP_USER || process.env.EMAIL_USER,
+    pass: process.env.SMTP_PASS || process.env.EMAIL_PASS
   }
 });
 
@@ -74,7 +76,8 @@ async function sendTimesheetApprovalRequestEmail(user, sheet) {
     const toHHMM = (n) => { const totalMin = Math.round(Number(n || 0) * 60); const h = Math.floor(totalMin / 60); const m = totalMin % 60; return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`; };
     const workWeeklyTotal = entries.reduce((sum, e) => { const hrs = Array.isArray(e.hours) ? e.hours : []; return sum + hrs.reduce((a, b) => a + (Number(b) || 0), 0); }, 0);
     const leaveApprovedWeeklyTotal = entries.reduce((sum, e) => {
-      const isLeaveApproved = ((e.type || "project") === "leave") && String(e.task || "").toLowerCase().includes("leave approved");
+      const isLeaveApproved = ((e.type || "project") === "leave" || e.project === "Leave" || e.project === "Comp-Off Leave") && 
+        (String(e.task || "").toLowerCase().includes("leave approved") || String(e.task || "").toLowerCase().includes("comp-off") || e.project === "Comp-Off Leave");
       if (!isLeaveApproved) return sum;
       const hrs = Array.isArray(e.hours) ? e.hours : [];
       return sum + hrs.reduce((a, b) => a + (Number(b) || 0), 0);
@@ -125,7 +128,7 @@ async function sendTimesheetApprovalRequestEmail(user, sheet) {
         </div>
       </div>`;
 
-    const from = "support@caldimengg.in";
+    const from = process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || "support@caldimengg.in";
     const subject = `Timesheet Submitted - Awaiting Approval (${weekStr})`;
     const html = approvalBanner + baseHtml;
     const mailOptions = { from: `"Timesheet System" <${from}>`, to: recipients.join(""), subject, html };
@@ -218,7 +221,8 @@ async function sendTimesheetSubmittedEmail(user, sheet) {
       return sum + hrs.reduce((a, b) => a + (Number(b) || 0), 0);
     }, 0);
     const leaveApprovedWeeklyTotal = entries.reduce((sum, e) => {
-      const isLeaveApproved = ((e.type || "project") === "leave") && String(e.task || "").toLowerCase().includes("leave approved");
+      const isLeaveApproved = ((e.type || "project") === "leave" || e.project === "Leave" || e.project === "Comp-Off Leave") && 
+        (String(e.task || "").toLowerCase().includes("leave approved") || String(e.task || "").toLowerCase().includes("comp-off") || e.project === "Comp-Off Leave");
       if (!isLeaveApproved) return sum;
       const hrs = Array.isArray(e.hours) ? e.hours : [];
       return sum + hrs.reduce((a, b) => a + (Number(b) || 0), 0);
@@ -245,7 +249,7 @@ async function sendTimesheetSubmittedEmail(user, sheet) {
       }
     } catch (_) { }
 
-    const from = "support@caldimengg.in";
+    const from = process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || "support@caldimengg.in";
     const subject = `Timesheet Submitted - ${weekStr}`;
     const html = `
       <div style="font-family:Arial,sans-serif;line-height:1.6;padding:20px;max-width:900px;margin:0 auto;border:1px solid #e0e0e0;border-radius:8px;">
@@ -448,7 +452,7 @@ async function sendPermissionUsageEmail(user, sheet) {
     }
 
     const monthName = start.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-    const from = 'support@caldimengg.in';
+    const from = process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER || "support@caldimengg.in";
     const subject = `Permission Usage Update - ${monthName}`;
     const html = `
       <div style="font-family:Arial,sans-serif;line-height:1.6;padding:20px;max-width:600px;margin:0 auto;border:1px solid #e0e0e0;border-radius:8px;">
@@ -534,6 +538,8 @@ async function upsertAdminTimesheetRecord(user, sheet) {
       submittedDate,
       timeEntries,
       weeklyTotal: Number(weeklyTotal || 0),
+      shiftType: sheet.shiftType || "",
+      dailyShiftTypes: Array.isArray(sheet.dailyShiftTypes) ? sheet.dailyShiftTypes : []
     };
 
     const query = {
@@ -543,12 +549,15 @@ async function upsertAdminTimesheetRecord(user, sheet) {
 
     const existing = await AdminTimesheet.findOne(query);
     if (existing) {
+      existing.timesheetId = payload.timesheetId;
       existing.employeeName = payload.employeeName;
       existing.division = payload.division;
       existing.location = payload.location;
       existing.submittedDate = payload.submittedDate;
       existing.timeEntries = payload.timeEntries;
       existing.weeklyTotal = payload.weeklyTotal;
+      existing.shiftType = payload.shiftType;
+      existing.dailyShiftTypes = payload.dailyShiftTypes;
       existing.status = "Pending";
       await existing.save();
       console.log("✅ Updated existing admin timesheet record");
@@ -559,6 +568,99 @@ async function upsertAdminTimesheetRecord(user, sheet) {
   } catch (error) {
     console.error("❌ Error in upsertAdminTimesheetRecord:", error.message);
     return false;
+  }
+}
+
+/**
+ * Synchronize system-generated 'Leave Approved' entries with valid approved LeaveApplications
+ * from MongoDB for the given user and week.
+ */
+async function syncApprovedLeavesForWeek(userId, employeeId, weekStart, weekEnd, entries) {
+  try {
+    const ws = new Date(weekStart);
+    const weekStartUtc = new Date(Date.UTC(ws.getUTCFullYear(), ws.getUTCMonth(), ws.getUTCDate()));
+    const we = new Date(weekEnd);
+    const weekEndUtc = new Date(Date.UTC(we.getUTCFullYear(), we.getUTCMonth(), we.getUTCDate(), 23, 59, 59, 999));
+
+    // 1. Remove ONLY system-generated Leave Approved & Comp-Off rows from entries
+    // Preserve manual leave rows like "Full Day Leave", "Half Day Leave", "Permission", "Office Holiday"
+    const nonLeaveApprovedEntries = (Array.isArray(entries) ? entries : []).filter(e => {
+      const isLeaveApproved = (e.type === "leave" || e.project === "Leave" || e.project === "Comp-Off Leave") &&
+        (String(e.task || "").startsWith("Leave Approved") || String(e.task || "").toLowerCase().includes("comp-off") || e.project === "Comp-Off Leave");
+      return !isLeaveApproved;
+    });
+
+    // 2. Query LeaveApplication collection for currently Approved leaves overlapping this week
+    const orConditions = [{ userId }];
+    if (employeeId) {
+      orConditions.push({ employeeId: String(employeeId) });
+    }
+
+    const approvedLeaves = await LeaveApplication.find({
+      $or: orConditions,
+      status: "Approved",
+      startDate: { $lte: weekEndUtc },
+      endDate: { $gte: weekStartUtc }
+    }).lean();
+
+    // 3. Reconstruct Leave Approved entries
+    const leaveMap = {};
+
+    for (const leave of approvedLeaves) {
+      const leaveStart = new Date(leave.startDate);
+      const leaveStartUtc = new Date(Date.UTC(leaveStart.getUTCFullYear(), leaveStart.getUTCMonth(), leaveStart.getUTCDate()));
+      const leaveEnd = new Date(leave.endDate);
+      const leaveEndUtc = new Date(Date.UTC(leaveEnd.getUTCFullYear(), leaveEnd.getUTCMonth(), leaveEnd.getUTCDate(), 23, 59, 59, 999));
+
+      const isCompOff = String(leave.leaveType || '').toUpperCase() === 'COMP_OFF' || 
+                        String(leave.leaveType || '').toLowerCase() === 'comp-off';
+      const projectName = isCompOff ? "Comp-Off Leave" : "Leave";
+      const projectCode = isCompOff ? "COMP_OFF" : "LEAVE";
+      const taskName = isCompOff ? "Comp-Off Leave" : `Leave Approved (${leave.leaveType || "Leave"})`;
+
+      const leaveHours = leave.dayType === "Half Day" ? 4.75 : 9.5;
+
+      if (!leaveMap[taskName]) {
+        leaveMap[taskName] = {
+          project: projectName,
+          projectCode: projectCode,
+          task: taskName,
+          type: "leave",
+          hours: [0, 0, 0, 0, 0, 0, 0],
+          locked: true,
+          lockedDays: [false, false, false, false, false, false, false]
+        };
+      }
+
+      for (let i = 0; i < 7; i++) {
+        const dayUtc = new Date(Date.UTC(weekStartUtc.getUTCFullYear(), weekStartUtc.getUTCMonth(), weekStartUtc.getUTCDate() + i));
+        if (dayUtc >= leaveStartUtc && dayUtc <= leaveEndUtc) {
+          leaveMap[taskName].hours[i] = Math.min(9.5, (leaveMap[taskName].hours[i] || 0) + leaveHours);
+          leaveMap[taskName].lockedDays[i] = true;
+        }
+      }
+    }
+
+    const approvedEntries = Object.values(leaveMap).filter(entry =>
+      entry.hours.some(h => Number(h) > 0)
+    );
+
+    // 4. Update lockedDays on project entries based on total approved leave hours for each day
+    const totalApprovedLeaveHours = [0, 1, 2, 3, 4, 5, 6].map(i =>
+      approvedEntries.reduce((sum, entry) => sum + (Number(entry.hours[i]) || 0), 0)
+    );
+    const isDayLocked = [0, 1, 2, 3, 4, 5, 6].map(i => totalApprovedLeaveHours[i] >= 8);
+
+    nonLeaveApprovedEntries.forEach(entry => {
+      if (entry.type === "project") {
+        entry.lockedDays = [...isDayLocked];
+      }
+    });
+
+    return [...nonLeaveApprovedEntries, ...approvedEntries];
+  } catch (error) {
+    console.error("❌ Error in syncApprovedLeavesForWeek:", error);
+    return Array.isArray(entries) ? entries : [];
   }
 }
 
@@ -687,7 +789,16 @@ router.post("/", auth, checkActiveEmployee, validateTimesheetCreate, async (req,
       const incomingEntries = Array.isArray(entries) ? entries : [];
       const incomingNonSpecialEntries = incomingEntries.filter(e => e.type !== 'special');
 
-      sheet.entries = [...incomingNonSpecialEntries, ...specialEntriesFromDB];
+      // Reconcile approved leaves from LeaveApplication
+      const reconciledEntries = await syncApprovedLeavesForWeek(
+        userId,
+        employeeId || sheet.employeeId,
+        weekStart,
+        weekEnd,
+        incomingNonSpecialEntries
+      );
+
+      sheet.entries = [...reconciledEntries.filter(e => e.type !== 'special'), ...specialEntriesFromDB];
 
       if (!sheet.employeeId && employeeId) sheet.employeeId = employeeId;
       if (!sheet.employeeName && employeeName) sheet.employeeName = employeeName;
@@ -725,21 +836,29 @@ router.post("/", auth, checkActiveEmployee, validateTimesheetCreate, async (req,
           console.log("⚠️ Timesheet submitted but email may not have been sent:", emailResult?.error);
         }
 
-        // Create notification
+        // Create notification via notificationService
         try {
-          await Notification.create({
+          const weekDisplay = new Date(sheet.weekStartDate).toLocaleDateString();
+          await notificationService.createOrUpdateNotification({
             recipient: req.user._id,
+            sender: req.user._id,
             title: 'Timesheet Submitted',
-            message: `Your timesheet for week starting ${new Date(sheet.weekStartDate).toLocaleDateString()} has been submitted.`,
-            type: 'TIMESHEET_SUBMIT'
+            message: `Your timesheet for week starting ${weekDisplay} has been submitted.`,
+            type: 'TIMESHEET_SUBMIT',
+            link: '/timesheet/history',
+            relatedId: sheet._id
           });
-          const admins = await User.find({ role: 'admin' }).select('_id');
-          for (const admin of admins) {
-            await Notification.create({
-              recipient: admin._id,
-              title: 'Timesheet Submitted',
-              message: `${req.user.name} submitted timesheet for week starting ${new Date(sheet.weekStartDate).toLocaleDateString()}.`,
-              type: 'TIMESHEET_SUBMIT'
+          const approvers = await User.find({ role: { $regex: /^(admin|hr|manager|director|projectmanager|project_manager)$/i } }).select('_id');
+          for (const appr of approvers) {
+            if (String(appr._id) === String(req.user._id)) continue;
+            await notificationService.createOrUpdateNotification({
+              recipient: appr._id,
+              sender: req.user._id,
+              title: 'Timesheet Submitted for Approval',
+              message: `${req.user.name} submitted timesheet for week starting ${weekDisplay}.`,
+              type: 'TIMESHEET_SUBMIT',
+              link: '/admin/timesheet/approval',
+              relatedId: sheet._id
             });
           }
         } catch (err) {
@@ -792,7 +911,16 @@ router.post("/", auth, checkActiveEmployee, validateTimesheetCreate, async (req,
     const initialEntries = Array.isArray(entries) ? entries : [];
     // Filter out any potential special entries from input (though unlikely for new sheet)
     const filteredInitialEntries = initialEntries.filter(e => e.type !== 'special');
-    const finalEntries = [...filteredInitialEntries, ...specialEntriesFromDB];
+
+    // Reconcile approved leaves from LeaveApplication
+    const reconciledEntries = await syncApprovedLeavesForWeek(
+      userId,
+      employeeId,
+      weekStart,
+      weekEnd,
+      filteredInitialEntries
+    );
+    const finalEntries = [...reconciledEntries.filter(e => e.type !== 'special'), ...specialEntriesFromDB];
 
     sheet = await Timesheet.create({
       userId,
@@ -827,14 +955,31 @@ router.post("/", auth, checkActiveEmployee, validateTimesheetCreate, async (req,
         console.log("⚠️ Timesheet submitted but email may not have been sent:", emailResult?.error);
       }
 
-      // Create notification
+      // Create notification via notificationService
       try {
-        await Notification.create({
+        const weekDisplay = new Date(sheet.weekStartDate).toLocaleDateString();
+        await notificationService.createOrUpdateNotification({
           recipient: req.user._id,
+          sender: req.user._id,
           title: 'Timesheet Submitted',
-          message: `Your timesheet for week starting ${new Date(sheet.weekStartDate).toLocaleDateString()} has been submitted.`,
-          type: 'TIMESHEET_SUBMIT'
+          message: `Your timesheet for week starting ${weekDisplay} has been submitted.`,
+          type: 'TIMESHEET_SUBMIT',
+          link: '/timesheet/history',
+          relatedId: sheet._id
         });
+        const approvers = await User.find({ role: { $regex: /^(admin|hr|manager|director|projectmanager|project_manager)$/i } }).select('_id');
+        for (const appr of approvers) {
+          if (String(appr._id) === String(req.user._id)) continue;
+          await notificationService.createOrUpdateNotification({
+            recipient: appr._id,
+            sender: req.user._id,
+            title: 'Timesheet Submitted for Approval',
+            message: `${req.user.name} submitted timesheet for week starting ${weekDisplay}.`,
+            type: 'TIMESHEET_SUBMIT',
+            link: '/admin/timesheet/approval',
+            relatedId: sheet._id
+          });
+        }
       } catch (err) {
         console.error('Error creating timesheet submission notification:', err);
       }
@@ -862,22 +1007,28 @@ router.get("/test-email", auth, async (req, res) => {
     console.log("🧪 Testing email configuration...");
 
     // Verify environment variables
-    const requiredEnvVars = ['EMAIL_HOST', 'EMAIL_USER', 'EMAIL_PASS'];
-    const missingEnvVars = requiredEnvVars.filter(varName => !process.env[varName]);
+    const hasHost = process.env.SMTP_HOST || process.env.EMAIL_HOST;
+    const hasUser = process.env.SMTP_USER || process.env.EMAIL_USER;
+    const hasPass = process.env.SMTP_PASS || process.env.EMAIL_PASS;
 
-    if (missingEnvVars.length > 0) {
+    if (!hasHost || !hasUser || !hasPass) {
+      const missing = [];
+      if (!hasHost) missing.push('SMTP_HOST or EMAIL_HOST');
+      if (!hasUser) missing.push('SMTP_USER or EMAIL_USER');
+      if (!hasPass) missing.push('SMTP_PASS or EMAIL_PASS');
       return res.status(500).json({
         success: false,
         message: "Missing email configuration",
-        missing: missingEnvVars
+        missing
       });
     }
 
     console.log("📧 Environment variables check:", {
-      EMAIL_HOST: process.env.EMAIL_HOST ? "Set ✓" : "Not set",
-      EMAIL_PORT: process.env.EMAIL_PORT || "465 (default)",
-      EMAIL_USER: process.env.EMAIL_USER ? "Set ✓" : "Not set",
-      EMAIL_PASS: process.env.EMAIL_PASS ? "Set ✓" : "Not set"
+      host: hasHost ? "Set ✓" : "Not set",
+      port: process.env.SMTP_PORT || process.env.EMAIL_PORT || "465 (default)",
+      user: hasUser ? "Set ✓" : "Not set",
+      pass: hasPass ? "Set ✓" : "Not set",
+      from: process.env.SMTP_FROM || process.env.EMAIL_USER || "Not set"
     });
 
     // Create a dummy timesheet for testing
@@ -1012,6 +1163,140 @@ router.get("/permissions/usage", auth, async (req, res) => {
 });
 
 /**
+ * Get HR company-wide monthly permission report
+ * /api/timesheets/hr/permission-report?month=10&year=2026
+ */
+router.get("/hr/permission-report", auth, async (req, res) => {
+  try {
+    const role = String(req.user?.role || "").toLowerCase();
+    const isHrOrAdmin = ["admin", "hr"].includes(role) || (req.user?.permissions || []).includes("admin_timesheet_access");
+    if (!isHrOrAdmin) {
+      return res.status(403).json({ success: false, message: "Access denied: HR/Admin authorization required." });
+    }
+
+    const reqMonth = parseInt(req.query.month !== undefined ? req.query.month : (new Date().getMonth() + 1), 10);
+    const targetYear = parseInt(req.query.year || new Date().getFullYear(), 10);
+    const targetMonth = (reqMonth >= 1 && reqMonth <= 12) ? reqMonth - 1 : (reqMonth === 0 ? 0 : new Date().getMonth());
+
+    const startOfMonth = new Date(Date.UTC(targetYear, targetMonth, 1, 0, 0, 0, 0));
+    const endOfMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0, 23, 59, 59, 999));
+
+    const employees = await Employee.find({ status: "Active" })
+      .select("name employeeId division department location designation position")
+      .sort({ name: 1 })
+      .lean();
+
+    const sheets = await Timesheet.find({
+      status: { $ne: "Rejected" },
+      weekStartDate: { $lte: endOfMonth },
+      weekEndDate: { $gte: startOfMonth }
+    }).lean();
+
+    const userIds = [...new Set(sheets.map(s => s.userId).filter(Boolean))];
+    const users = await User.find({ _id: { $in: userIds } }).select("_id employeeId").lean();
+    const userToEmpId = users.reduce((acc, u) => {
+      if (u.employeeId) acc[u._id.toString()] = u.employeeId;
+      return acc;
+    }, {});
+
+    const empMap = {};
+    employees.forEach(emp => {
+      const dept = emp.division || emp.department || "Not Assigned";
+      empMap[emp.employeeId] = {
+        employeeId: emp.employeeId,
+        employeeName: emp.name || emp.employeeId,
+        department: dept,
+        division: dept,
+        location: emp.location || "—",
+        designation: emp.designation || emp.position || "—",
+        allowedPermissions: 3,
+        usedPermissions: 0,
+        remainingPermissions: 3,
+        totalPermissionHours: 0,
+        records: []
+      };
+    });
+
+    sheets.forEach(sheet => {
+      const empId = sheet.employeeId || userToEmpId[sheet.userId?.toString()];
+      if (!empId || !empMap[empId]) return;
+
+      const sheetStart = new Date(sheet.weekStartDate);
+      (sheet.entries || []).forEach(entry => {
+        const isPermission = entry.task && (entry.task === "Permission" || entry.task.toLowerCase().includes("permission")) && entry.type !== "special" && entry.project !== "Special Permission";
+        if (isPermission) {
+          (entry.hours || []).forEach((hours, dayIndex) => {
+            const val = Number(hours) || 0;
+            if (val > 0) {
+              const entryDate = new Date(sheetStart);
+              entryDate.setDate(entryDate.getDate() + dayIndex);
+
+              if (entryDate.getMonth() === targetMonth && entryDate.getFullYear() === targetYear) {
+                const permCount = val >= 2 ? 2 : (val >= 1 ? 1 : 0);
+                empMap[empId].usedPermissions += permCount;
+                empMap[empId].totalPermissionHours += val;
+
+                const yyyy = entryDate.getFullYear();
+                const mm = String(entryDate.getMonth() + 1).padStart(2, "0");
+                const dd = String(entryDate.getDate()).padStart(2, "0");
+                const dateStr = `${yyyy}-${mm}-${dd}`;
+
+                const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+                const dayOfWeek = dayNames[dayIndex] || "";
+
+                empMap[empId].records.push({
+                  date: dateStr,
+                  dayOfWeek,
+                  duration: val === 1 ? "1 hr" : `${val} hrs`,
+                  durationHours: val,
+                  permissionCount: permCount,
+                  status: sheet.status || "Approved"
+                });
+              }
+            }
+          });
+        }
+      });
+    });
+
+    const employeeList = Object.values(empMap).map(e => {
+      e.remainingPermissions = Math.max(0, e.allowedPermissions - e.usedPermissions);
+      e.records.sort((a, b) => a.date.localeCompare(b.date));
+      return e;
+    });
+
+    employeeList.sort((a, b) => {
+      if (b.usedPermissions !== a.usedPermissions) {
+        return b.usedPermissions - a.usedPermissions;
+      }
+      return (a.employeeName || "").localeCompare(b.employeeName || "");
+    });
+
+    const totalEmployees = employeeList.length;
+    const totalPermissionsUsed = employeeList.reduce((sum, e) => sum + e.usedPermissions, 0);
+    const totalPermissionHours = employeeList.reduce((sum, e) => sum + e.totalPermissionHours, 0);
+    const employeesWithAllUsed = employeeList.filter(e => e.usedPermissions >= 3).length;
+
+    res.json({
+      success: true,
+      month: targetMonth + 1,
+      year: targetYear,
+      summary: {
+        totalEmployees,
+        totalPermissionsUsed,
+        totalPermissionHours,
+        employeesWithAllUsed
+      },
+      data: employeeList
+    });
+
+  } catch (err) {
+    console.error("HR Monthly permission report error:", err);
+    res.status(500).json({ success: false, message: "Failed to generate monthly permission report" });
+  }
+});
+
+/**
  * Get logged-in user's all timesheets
  */
 router.get("/my-timesheets", auth, async (req, res) => {
@@ -1131,15 +1416,30 @@ router.get("/", auth, async (req, res) => {
     });
 
     if (!sheet) {
-      // Return empty template if no timesheet exists
+      // Return template with current approved leaves if any exist
+      const initialEntries = await syncApprovedLeavesForWeek(
+        req.user._id,
+        req.user.employeeId,
+        new Date(weekStart),
+        new Date(weekEnd),
+        []
+      );
+
+      const totalHours = initialEntries.reduce(
+        (sum, entry) => sum + (entry.hours || []).reduce((a, b) => a + (Number(b) || 0), 0),
+        0
+      );
+
       return res.json({
         success: true,
         data: {
           userId: req.user._id,
+          employeeId: req.user.employeeId || "",
+          employeeName: req.user.name || "",
           weekStartDate: new Date(weekStart),
           weekEndDate: new Date(weekEnd),
-          entries: [],
-          totalHours: 0,
+          entries: initialEntries,
+          totalHours: totalHours,
           status: "Draft",
           submittedAt: null,
           shiftType: "",
@@ -1147,6 +1447,21 @@ router.get("/", auth, async (req, res) => {
           onPremisesTime: { daily: [], weekly: 0 }
         }
       });
+    }
+
+    // Reconcile approved leaves with current LeaveApplication records
+    const previousEntriesJSON = JSON.stringify(sheet.entries);
+    sheet.entries = await syncApprovedLeavesForWeek(
+      req.user._id,
+      req.user.employeeId || sheet.employeeId,
+      new Date(weekStart),
+      new Date(weekEnd),
+      sheet.entries
+    );
+
+    const currentEntriesJSON = JSON.stringify(sheet.entries);
+    if (previousEntriesJSON !== currentEntriesJSON) {
+      await sheet.save();
     }
 
     res.json({
@@ -1213,49 +1528,37 @@ router.delete("/:id", async (req, res) => {
   try {
     const { id } = req.params;
     const privilegedRoles = ["admin", "hr", "director"];
-    const managerRoles = ["manager", "projectmanager", "teamlead"];
     const userRole = String(req.user?.role || "").toLowerCase();
 
-    if (managerRoles.includes(userRole) && !privilegedRoles.includes(userRole)) {
-      return res.status(403).json({
-        success: false,
-        message: "Access denied: Managers cannot modify or delete employee timesheets directly."
-      });
-    }
-
-    let timesheet;
-    if (privilegedRoles.includes(userRole)) {
-      timesheet = await Timesheet.findById(id);
-    } else {
-      timesheet = await Timesheet.findOne({ _id: id, userId: req.user?._id });
-    }
+    const timesheet = await Timesheet.findById(id);
 
     if (!timesheet) {
       return res.status(404).json({
         success: false,
-        message: "Timesheet not found or access denied"
+        message: "Timesheet not found"
+      });
+    }
+
+    const isOwner = String(timesheet.userId) === String(req.user?._id);
+    const isPrivileged = privilegedRoles.includes(userRole);
+
+    if (!isOwner && !isPrivileged) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: You can only delete your own draft timesheets"
       });
     }
 
     // Only allow deletion of draft timesheets
-    if (timesheet.status !== "Draft") {
+    if (timesheet.status !== "Draft" && !isPrivileged) {
       return res.status(400).json({
         success: false,
         message: "Only draft timesheets can be deleted"
       });
     }
 
-    // const hasApprovedLeave = (timesheet.entries || []).some(
-    //   (e) => (e.project || "") === "Leave" && (e.task || "") === "Leave Approved"
-    // );
-    // if (hasApprovedLeave) {
-    //   return res.status(400).json({
-    //     success: false,
-    //     message: "Leave-approved draft timesheets cannot be deleted"
-    //   });
-    // }
-
     await Timesheet.findByIdAndDelete(id);
+    await AdminTimesheet.deleteMany({ timesheetId: id });
 
     res.json({
       success: true,

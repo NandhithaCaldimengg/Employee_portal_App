@@ -8,6 +8,256 @@ const Employee = require("../models/Employee");
 const User = require("../models/User");
 const Compensation = require("../models/Compensation");
 const Attendance = require("../models/Attendance");
+const Team = require("../models/Team");
+const { sendZohoMail } = require("../zohoMail.service");
+
+// Helper function to resolve email(s) strictly for HR, PMs/Delivery Managers (SDS/Tekla), or GM (DAS Software) filtered by applicant location
+async function sendHolidayWorkingReportingManagerEmail(request, creatorEmployeeId) {
+  try {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    // Helper to extract strict official email ONLY for an employee
+    const getStrictOfficialEmail = (emp) => {
+      if (!emp) return '';
+      const official = (emp.officialEmail || '').trim();
+      if (official && emailRegex.test(official)) {
+        return official;
+      }
+      // If officialEmail field is empty, fallback to email field ONLY IF it is an official corporate email (@caldimengg / @caldim)
+      const personal = (emp.email || '').trim();
+      if (personal && emailRegex.test(personal) && (personal.toLowerCase().includes('@caldimengg') || personal.toLowerCase().includes('@caldim'))) {
+        return personal;
+      }
+      return '';
+    };
+
+    // 1. Fetch creator employee profile and user profile to determine applicant's Designation, Role, Location, and Division
+    const creatorEmp = await Employee.findOne({ employeeId: creatorEmployeeId });
+    const creatorUser = await User.findOne({ $or: [{ employeeId: creatorEmployeeId }, { email: creatorEmp?.email }] });
+
+    const creatorLocation = creatorEmp ? (creatorEmp.location || creatorEmp.branch || '').trim() : '';
+    const creatorTitle = creatorEmp ? `${creatorEmp.designation || ''} ${creatorEmp.position || ''} ${creatorEmp.role || ''}` : '';
+    const creatorRole = (creatorUser?.role || '').toLowerCase();
+
+    const hrOrAdminTitleRegex = /(^|\b)(hr|hr\s*manager|hr\s*executive|human\s*resource|human\s*resources|admin|administrator)($|\b)/i;
+    const isApplicantHrOrAdmin = hrOrAdminTitleRegex.test(creatorTitle) || ['hr', 'admin'].includes(creatorRole);
+
+    const gmTitleRegex = /(^|\b)(general\s*manager|gm|general\s*manager\s*\(gm\))($|\b)/i;
+    const pmTitleRegex = /(^|\b)(project\s*manager|sr\.?\s*project\s*manager|senior\s*project\s*manager|asst\.?\s*project\s*manager|assistant\s*project\s*manager|delivery\s*manager)($|\b)/i;
+
+    const reqDiv = (request.division || (creatorEmp ? creatorEmp.division : '') || '').trim();
+    const isDasSoftware = /das/i.test(reqDiv);
+
+    let targetEmails = [];
+
+    if (isApplicantHrOrAdmin) {
+      // RULE OVERRIDE: If created by HR or Admin -> Send ONLY to General Manager (GM) of the same location
+      const gmFilter = {
+        status: "Active", // Strict Active status
+        $or: [
+          { designation: gmTitleRegex },
+          { position: gmTitleRegex },
+          { role: gmTitleRegex }
+        ]
+      };
+
+      if (creatorLocation) {
+        const locEscaped = creatorLocation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const locRegex = new RegExp(locEscaped, 'i');
+        gmFilter.$and = [
+          {
+            $or: [
+              { location: locRegex },
+              { branch: locRegex }
+            ]
+          }
+        ];
+      }
+
+      const gms = await Employee.find(gmFilter).select('officialEmail email employeeId status location branch');
+      for (const gm of gms) {
+        if (gm.status !== "Active") continue;
+        const officialMail = getStrictOfficialEmail(gm);
+        if (officialMail && gm.employeeId !== creatorEmployeeId) {
+          targetEmails.push(officialMail);
+        }
+      }
+
+      console.log(`[HolidayWorking Email] Applicant ${creatorEmployeeId} is HR/Admin. Targeted ONLY GM(s) for location "${creatorLocation}".`);
+    } else {
+      // Standard Division-Based Routing Rules:
+      // Rule A: DAS Software -> General Manager & HR ONLY (Exclude PM, Sr PM, Asst PM, Delivery Manager)
+      // Rule B: SDS / Tekla -> PM, Sr PM, Asst PM, Delivery Manager & HR ONLY (Exclude GM)
+      let allowedDesignationRegex;
+      if (isDasSoftware) {
+        allowedDesignationRegex = /(^|\b)(general\s*manager|gm|general\s*manager\s*\(gm\)|hr|hr\s*manager|hr\s*executive|human\s*resource|human\s*resources)($|\b)/i;
+      } else {
+        allowedDesignationRegex = /(^|\b)(project\s*manager|sr\.?\s*project\s*manager|senior\s*project\s*manager|asst\.?\s*project\s*manager|assistant\s*project\s*manager|delivery\s*manager|hr|hr\s*manager|hr\s*executive|human\s*resource|human\s*resources)($|\b)/i;
+      }
+
+      // Build Query for Active Employees with matching Location
+      const empFilter = {
+        status: "Active", // Strict Active status only
+        $or: [
+          { designation: allowedDesignationRegex },
+          { position: allowedDesignationRegex },
+          { role: allowedDesignationRegex }
+        ]
+      };
+
+      if (creatorLocation) {
+        const locEscaped = creatorLocation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const locRegex = new RegExp(locEscaped, 'i');
+        empFilter.$and = [
+          {
+            $or: [
+              { location: locRegex },
+              { branch: locRegex }
+            ]
+          }
+        ];
+      }
+
+      const candidateEmployees = await Employee.find(empFilter).select('officialEmail email employeeId designation position role location branch status');
+
+      for (const emp of candidateEmployees) {
+        if (emp.status !== "Active") continue;
+
+        const empTitle = `${emp.designation || ''} ${emp.position || ''} ${emp.role || ''}`;
+
+        // Strict Exclusion Check based on Division
+        if (isDasSoftware) {
+          // For DAS Software: Do NOT send to PM, Sr. PM, Asst. PM, or Delivery Manager
+          if (pmTitleRegex.test(empTitle)) continue;
+        } else {
+          // For SDS / Tekla: Do NOT send to General Manager
+          if (gmTitleRegex.test(empTitle)) continue;
+        }
+
+        const officialMail = getStrictOfficialEmail(emp);
+        if (officialMail && emp.employeeId !== creatorEmployeeId) {
+          targetEmails.push(officialMail);
+        }
+      }
+
+      // Also include HR users matching active employee status and applicant location
+      const hrUsers = await User.find({ role: "hr" }).select('email employeeId');
+      for (const hr of hrUsers) {
+        if (hr.employeeId) {
+          const hrEmp = await Employee.findOne({ employeeId: hr.employeeId, status: "Active" });
+          if (hrEmp) {
+            let locationMatch = true;
+            if (creatorLocation) {
+              const empLoc = (hrEmp.location || hrEmp.branch || '').trim();
+              locationMatch = new RegExp(creatorLocation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(empLoc);
+            }
+            if (locationMatch) {
+              const hrMail = getStrictOfficialEmail(hrEmp);
+              if (hrMail && hrEmp.employeeId !== creatorEmployeeId) {
+                targetEmails.push(hrMail);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Duplicate Prevention (Unique email addresses)
+    targetEmails = Array.from(new Set(targetEmails.map(e => e.trim().toLowerCase())));
+
+    if (targetEmails.length === 0) {
+      console.log(`[HolidayWorking Email] No allowed active official manager emails found for Creator "${creatorEmployeeId}", Division "${reqDiv}" and Location "${creatorLocation}"`);
+      return;
+    }
+
+    console.log(`[HolidayWorking Email] Found ${targetEmails.length} recipient(s) for Division "${reqDiv}" Location "${creatorLocation}": ${targetEmails.join(', ')}`);
+
+    const workingDateStr = new Date(request.workingDate).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+
+    const employeeListHtml = (request.employees || [])
+      .map(
+        (e, i) => `
+        <tr style="background-color: ${i % 2 === 0 ? '#f8fafc' : '#ffffff'}; border-bottom: 1px solid #e2e8f0;">
+          <td style="padding: 8px 12px; font-size: 13px; color: #1e293b;">${e.employeeId || '-'}</td>
+          <td style="padding: 8px 12px; font-size: 13px; font-weight: 600; color: #0f172a;">${e.employeeName || '-'}</td>
+          <td style="padding: 8px 12px; font-size: 13px; color: #475569;">${e.division || '-'}</td>
+        </tr>`
+      )
+      .join('');
+
+    const portalUrl = (process.env.FRONTEND_URL || 'http://localhost:3000') + '/allowance/holiday-working-request';
+
+    const htmlContent = `
+      <div style="font-family: Arial, sans-serif; max-width: 650px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+        <div style="background-color: #262760; color: #ffffff; padding: 24px; text-align: center;">
+          <h2 style="margin: 0; font-size: 20px; font-weight: bold; letter-spacing: 0.5px;">Caldim Engineering Pvt. Ltd.</h2>
+          <p style="margin: 4px 0 0 0; font-size: 13px; opacity: 0.9;">Holiday Working Request - Auto Notification</p>
+        </div>
+        <div style="padding: 24px;">
+          <p style="font-size: 15px; color: #1e293b; margin-top: 0;">Respected Reporting Manager,</p>
+          <p style="font-size: 14px; color: #334155; line-height: 1.6;">
+            A new Holiday Working Request (ID: <strong style="color: #262760;">${request.requestId}</strong>) has been submitted by Team Lead <strong>${request.createdByName}</strong> (${request.createdBy}) and requires your review.
+          </p>
+          
+          <div style="background-color: #f8fafc; border-left: 4px solid #262760; padding: 16px; margin: 20px 0; border-radius: 6px; border: 1px solid #e2e8f0; border-left-width: 4px;">
+            <h4 style="margin: 0 0 12px 0; color: #0f172a; font-size: 15px; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px;">Request Details:</h4>
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px; color: #334155;">
+              <tr><td style="padding: 4px 0; width: 150px; font-weight: bold; color: #475569;">Request ID:</td><td style="color: #0f172a; font-weight: 600;">${request.requestId}</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Applied By (TL):</td><td style="color: #0f172a;">${request.createdByName} (${request.createdBy})</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Working Date:</td><td style="color: #0f172a; font-weight: 600;">${workingDateStr}</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Holiday Type:</td><td style="color: #0f172a;">${request.holidayType || '-'}</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Division / Dept:</td><td style="color: #0f172a;">${request.division || '-'} / ${request.department || '-'}</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Project Name:</td><td style="color: #0f172a;">${request.projectName || '-'}</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Shift Timing:</td><td style="color: #0f172a;">${request.shiftTiming || '-'}</td></tr>
+              <tr><td style="padding: 4px 0; font-weight: bold; color: #475569;">Reason:</td><td style="color: #0f172a;">${request.reason || '-'}</td></tr>
+            </table>
+          </div>
+
+          <h4 style="margin: 20px 0 10px 0; color: #0f172a; font-size: 14px;">Assigned Employees (${(request.employees || []).length}):</h4>
+          <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden;">
+            <thead>
+              <tr style="background-color: #262760; color: #ffffff;">
+                <th style="padding: 8px 12px; text-align: left; font-size: 12px;">Emp ID</th>
+                <th style="padding: 8px 12px; text-align: left; font-size: 12px;">Name</th>
+                <th style="padding: 8px 12px; text-align: left; font-size: 12px;">Division</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${employeeListHtml}
+            </tbody>
+          </table>
+
+          <div style="text-align: center; margin: 28px 0 12px 0;">
+            <a href="${portalUrl}" style="background-color: #262760; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block; box-shadow: 0 2px 6px rgba(38,39,96,0.3);">
+              View & Action Request in Portal
+            </a>
+          </div>
+        </div>
+        <div style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 16px; text-align: center; font-size: 12px; color: #64748b;">
+          This is an automated notification from Caldim Engineering Employee Portal.
+        </div>
+      </div>
+    `;
+
+    for (const email of targetEmails) {
+      await sendZohoMail({
+        to: email,
+        subject: `[Holiday Working Request] ${request.requestId} Submitted by TL ${request.createdByName}`,
+        content: `Holiday Working Request ${request.requestId} submitted by ${request.createdByName}`,
+        html: htmlContent,
+      }).catch(err => console.error(`[HolidayWorking Email] Failed to send email to ${email}:`, err.message));
+    }
+
+    console.log(`[HolidayWorking Email] Sent notification to recipient(s): ${targetEmails.join(', ')}`);
+  } catch (err) {
+    console.error("[HolidayWorking Email] Helper error:", err);
+  }
+}
 
 // Helper to generate Request ID
 const generateRequestId = async () => {
@@ -33,13 +283,38 @@ router.post("/", auth, async (req, res) => {
 
     const requestId = await generateRequestId();
 
-    const userRole = req.user.role;
-    if (!["admin", "projectmanager", "project_manager", "teamlead"].includes(userRole)) {
-      return res.status(403).json({ message: "Not authorized to create requests" });
-    }
+    const userRole = String(req.user.role || '').toLowerCase();
+    const isAdmin = userRole === "admin";
 
-    // Get created by name
+    // Find creator employee record
     const creator = await Employee.findOne({ employeeId: req.user.employeeId });
+
+    if (!isAdmin) {
+      if (!creator) {
+        return res.status(403).json({ message: "Employee profile not found. Request creation denied." });
+      }
+
+      const creatorDesignation = (creator.designation || "").trim().toLowerCase();
+      const allowedDesignations = [
+        "team lead",
+        "sr. team lead",
+        "sr team lead",
+        "assistant project manager",
+        "asst project manager",
+        "project manager",
+        "sr. project manager",
+        "sr project manager",
+        "senior project manager",
+        "delivery manager",
+        "general manager",
+        "general manager (gm)",
+        "gm"
+      ];
+
+      if (!allowedDesignations.includes(creatorDesignation) && !["hr", "admin", "manager", "director"].includes(userRole)) {
+        return res.status(403).json({ message: "Not authorized to create requests." });
+      }
+    }
 
     const status = "Pending HR Approval";
 
@@ -55,12 +330,12 @@ router.post("/", auth, async (req, res) => {
       employees,
       remarks,
       status,
-      createdBy: req.user.employeeId,
-      createdByName: creator ? creator.name : req.user.employeeId,
+      createdBy: req.user.employeeId || "Admin",
+      createdByName: creator ? creator.name : (req.user.name || req.user.employeeId || "Admin"),
       timeline: [
         {
           status: "Created",
-          updatedBy: creator ? creator.name : req.user.employeeId,
+          updatedBy: creator ? creator.name : (req.user.name || req.user.employeeId || "Admin"),
           remarks: "Request created and submitted for HR approval",
         },
       ],
@@ -81,6 +356,9 @@ router.post("/", auth, async (req, res) => {
       if (notifications.length > 0) {
         await Notification.insertMany(notifications);
       }
+
+      // Auto Send Email to Creator's Reporting Manager from Team Management
+      sendHolidayWorkingReportingManagerEmail(newRequest, req.user.employeeId).catch(err => console.error("[HolidayWorking Email Error]:", err));
     }
 
     res.status(201).json({ success: true, data: newRequest });
@@ -114,15 +392,29 @@ router.get("/", auth, async (req, res) => {
       }
     }
 
-    const { status, startDate, endDate } = req.query;
-    const userRole = req.user.role;
+    const { status, startDate, endDate, month, year, location } = req.query;
+    const userRole = String(req.user.role || '').toLowerCase();
     const employeeId = req.user.employeeId;
 
     let filter = {};
 
     // Filters
     if (status) filter.status = status;
-    if (startDate && endDate) {
+    if (location && location !== "All") {
+      filter["employees.location"] = new RegExp(location.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    }
+    if (year && year !== "All" && month && month !== "All") {
+      const m = parseInt(month, 10);
+      const y = parseInt(year, 10);
+      const startOfMonth = new Date(y, m - 1, 1);
+      const endOfMonth = new Date(y, m, 0, 23, 59, 59, 999);
+      filter.workingDate = { $gte: startOfMonth, $lte: endOfMonth };
+    } else if (year && year !== "All") {
+      const y = parseInt(year, 10);
+      const startOfYear = new Date(y, 0, 1);
+      const endOfYear = new Date(y, 11, 31, 23, 59, 59, 999);
+      filter.workingDate = { $gte: startOfYear, $lte: endOfYear };
+    } else if (startDate && endDate) {
       filter.workingDate = { $gte: new Date(startDate), $lte: new Date(endDate) };
     } else if (startDate) {
       filter.workingDate = { $gte: new Date(startDate) };
@@ -130,21 +422,31 @@ router.get("/", auth, async (req, res) => {
       filter.workingDate = { $lte: new Date(endDate) };
     }
 
-    // Role based access
-    if (userRole === "employees") {
-      // Employees see requests they created OR requests they are part of
-      filter.$or = [
-        { createdBy: req.user._id },
-        { "employees.employeeId": employeeId }
+    // Role & designation based access control
+    const isHR = ["hr", "admin"].includes(userRole);
+    const isGM = ["manager", "director"].includes(userRole);
+
+    if (!isHR && !isGM) {
+      // Find logged-in user's employee record to check designation
+      const emp = await Employee.findOne({ employeeId: req.user.employeeId });
+      const designation = emp ? (emp.designation || "").trim().toLowerCase() : "";
+
+      const allowedCreators = [
+        "team lead",
+        "sr. team lead",
+        "sr team lead",
+        "assistant project manager",
+        "asst project manager"
       ];
-    } else if (["projectmanager", "project_manager"].includes(userRole)) {
-      // TLs see their own requests or requests they are part of
-      filter.$or = [
-        { createdBy: employeeId },
-        { "employees.employeeId": employeeId },
-      ];
+
+      if (allowedCreators.includes(designation)) {
+        // PM/TL see requests created by themselves
+        filter.createdBy = req.user.employeeId;
+      } else {
+        // Regular employees view requests they are added to
+        filter["employees.employeeId"] = req.user.employeeId;
+      }
     }
-    // HR, Admin, Director see all
 
     const requests = await HolidayWorkingRequest.find(filter).sort({ createdAt: -1 });
     res.json({ success: true, data: requests });
@@ -334,6 +636,9 @@ router.put("/:id", auth, async (req, res) => {
     if (notifications.length > 0) {
       await Notification.insertMany(notifications);
     }
+
+    // Auto Send Email to Creator's Reporting Manager from Team Management
+    sendHolidayWorkingReportingManagerEmail(request, req.user.employeeId).catch(err => console.error("[HolidayWorking Email Error]:", err));
 
     res.json({ success: true, data: request });
   } catch (error) {

@@ -36,9 +36,11 @@ import AdminSpecialPermission from './pages/special-permission/AdminSpecialPermi
 // Insurance & Policy Pages
 import InsuranceManagement from './pages/insurance/InsuranceManagement';
 import PolicyPortal from './pages/PolicyPortal';
+import DocumentTemplates from "./pages/documents/DocumentTemplates";
 import InductionPortal from './pages/induction/InductionPortal';
 import InductionAdmin from './pages/induction/InductionAdmin';
 import TeamManagement from './pages/admin/TeamManagement';
+
 
 import SalarySlips from "./pages/salaryslips/SalarySlips";
 import PFGratuitySummary from "./pages/salaryslips/PFGratuitySummary";
@@ -55,10 +57,12 @@ import LoanSummary from "./pages/payroll/LoanSummary";
 import GratuitySummary from "./pages/payroll/GratuitySummary";
 import MonthlyPayroll from "./pages/payroll/MonthlyPayroll";
 import MarriageAllowance from "./pages/payroll/MarriageAllowance";
+import ReferralBonus from "./pages/payroll/ReferralBonus";
 import AnnouncementManagement from "./pages/announcements/AnnouncementManagement";
 import InternReference from "./pages/internship/InternReference";
 import AssetManagement from "./pages/assets/AssetManagement";
 import OfficeSync from "./pages/officesync/OfficeSync";
+import OfficeContactDiary from "./pages/contact-diary/OfficeContactDiary";
 
 // Exit Management
 import ExitForm from "./pages/EmployeeExitForms";
@@ -253,6 +257,16 @@ function App() {
               element={
                 <ProtectedRoute requiredPermissions={["policy_portal"]} allowEmployeeRole>
                   <PolicyPortal />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* ---------------- Document Templates Module ---------------- */}
+            <Route
+              path="document-templates"
+              element={
+                <ProtectedRoute roles={["admin", "hr", "director", "gm", "general_manager", "generalmanager"]}>
+                  <DocumentTemplates />
                 </ProtectedRoute>
               }
             />
@@ -506,6 +520,14 @@ function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="payroll/referral-bonus"
+              element={
+                <ProtectedRoute requiredPermissions={["payroll_access", "referral_bonus"]} roles={["admin", "hr", "finance", "manager", "director"]}>
+                  <ReferralBonus />
+                </ProtectedRoute>
+              }
+            />
 
 
 
@@ -702,15 +724,15 @@ function App() {
             <Route
               path="admin/support/dashboard"
               element={
-                <ProtectedRoute requiredPermissions={["support_dashboard_access"]} roles={["admin", "hr"]}>
-                  <SupportDashboard />
+                <ProtectedRoute requiredPermissions={["support_dashboard_access"]} roles={["admin", "hr", "it_admin"]}>
+                  <SupportDashboard defaultCategoryMode="it" />
                 </ProtectedRoute>
               }
             />
             <Route
               path="admin/support/all-tickets"
               element={
-                <ProtectedRoute requiredPermissions={["support_dashboard_access"]} roles={["admin", "hr"]}>
+                <ProtectedRoute requiredPermissions={["support_dashboard_access"]} roles={["admin", "hr", "it_admin"]}>
                   <AllTickets />
                 </ProtectedRoute>
               }
@@ -718,8 +740,18 @@ function App() {
             <Route
               path="admin/support/tickets/:id"
               element={
-                <ProtectedRoute requiredPermissions={["support_dashboard_access"]} roles={["admin", "hr"]}>
+                <ProtectedRoute requiredPermissions={["support_dashboard_access"]} roles={["admin", "hr", "it_admin"]}>
                   <TicketDetails />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Office Contact Diary */}
+            <Route
+              path="office-contact-diary"
+              element={
+                <ProtectedRoute allowEmployeeRole>
+                  <OfficeContactDiary />
                 </ProtectedRoute>
               }
             />

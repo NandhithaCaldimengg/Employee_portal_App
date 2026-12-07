@@ -1,18 +1,91 @@
 import React, { useState, useEffect } from "react";
-import { Plus, Search, Filter, Eye, Download, FileText, Edit, Trash2, Check, X, ClipboardCheck } from "lucide-react";
+import { Plus, Search, Filter, Eye, Download, FileText, Edit, Trash2, Check, X, ClipboardCheck, Users } from "lucide-react";
 import api from "../../services/api";
 import HolidayWorkingRequestForm from "../../components/Forms/HolidayWorkingRequestForm";
 import HolidayRequestDetailsModal from "../../components/Modals/HolidayRequestDetailsModal";
 import HolidayWorkingAttendanceVerificationModal from "../../components/Modals/HolidayWorkingAttendanceVerificationModal";
 import jsPDF from "jspdf";
 import "jspdf-autotable";
-import * as XLSX from "xlsx";
+import { exportHolidayWorkingRequestsToExcel } from "../../utils/holidayWorkingExcelExport";
 
 const HolidayWorkingRequest = () => {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [divisionFilter, setDivisionFilter] = useState("All");
+  const [monthFilter, setMonthFilter] = useState("All");
+  const [yearFilter, setYearFilter] = useState("All");
+  const [locationFilter, setLocationFilter] = useState("All");
+  const [showFilters, setShowFilters] = useState(false);
+  const [employeeLocations, setEmployeeLocations] = useState([]);
+
+  const formatDate = (dateInput) => {
+    if (!dateInput) return "N/A";
+    try {
+      const d = new Date(dateInput);
+      if (isNaN(d.getTime())) return String(dateInput);
+      const day = String(d.getDate()).padStart(2, "0");
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const year = d.getFullYear();
+      return `${day}/${month}/${year}`;
+    } catch {
+      return String(dateInput);
+    }
+  };
+
+  const monthsList = [
+    { value: "All", label: "All Months" },
+    { value: "1", label: "January" },
+    { value: "2", label: "February" },
+    { value: "3", label: "March" },
+    { value: "4", label: "April" },
+    { value: "5", label: "May" },
+    { value: "6", label: "June" },
+    { value: "7", label: "July" },
+    { value: "8", label: "August" },
+    { value: "9", label: "September" },
+    { value: "10", label: "October" },
+    { value: "11", label: "November" },
+    { value: "12", label: "December" }
+  ];
+
+  const availableYears = React.useMemo(() => {
+    const currentYr = new Date().getFullYear();
+    const yearsSet = new Set([currentYr, currentYr - 1, currentYr + 1]);
+    requests.forEach(r => {
+      if (r.workingDate) {
+        const d = new Date(r.workingDate);
+        if (!isNaN(d.getTime())) {
+          yearsSet.add(d.getFullYear());
+        }
+      }
+    });
+    return Array.from(yearsSet).sort((a, b) => b - a);
+  }, [requests]);
+
+  const uniqueLocations = React.useMemo(() => {
+    const reqLocs = requests.flatMap(r => (r.employees || []).map(e => e.location || e.branch)).filter(Boolean);
+    const set = new Set([...employeeLocations, ...reqLocs]);
+    return Array.from(set).sort();
+  }, [employeeLocations, requests]);
+
+  const activeFilterCount = [
+    statusFilter !== "All",
+    divisionFilter !== "All",
+    monthFilter !== "All",
+    yearFilter !== "All",
+    locationFilter !== "All"
+  ].filter(Boolean).length;
+
+  const handleClearFilters = () => {
+    setStatusFilter("All");
+    setDivisionFilter("All");
+    setMonthFilter("All");
+    setYearFilter("All");
+    setLocationFilter("All");
+    setSearchQuery("");
+  };
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -26,25 +99,72 @@ const HolidayWorkingRequest = () => {
     setIsVerifyOpen(true);
   };
 
+  const [currentUserProfile, setCurrentUserProfile] = useState(null);
+
   const user = JSON.parse(sessionStorage.getItem("user") || "{}");
   const userRole = user.role?.toLowerCase() || "";
-  const isManagerOrTL = ["projectmanager", "project_manager", "teamlead", "admin"].includes(userRole);
-  const canEditDelete = ["projectmanager", "project_manager", "teamlead", "admin"].includes(userRole);
+  const isAdmin = userRole === "admin";
   const isHR = ["hr", "admin"].includes(userRole);
   const isGM = ["manager", "director"].includes(userRole);
 
+  const userDesignation = (currentUserProfile?.designation || "").trim().toLowerCase();
+  const allowedDesignations = [
+    "team lead",
+    "sr. team lead",
+    "sr team lead",
+    "assistant project manager",
+    "asst project manager",
+    "project manager",
+    "sr. project manager",
+    "sr project manager",
+    "senior project manager",
+    "delivery manager",
+    "general manager",
+    "general manager (gm)",
+    "gm"
+  ];
+  
+  const isAllowedToCreate = allowedDesignations.includes(userDesignation) || isAdmin || isHR || isGM;
+  const isManagerOrTL = isAllowedToCreate;
+  const canEditDelete = isAllowedToCreate || isAdmin;
+
+  useEffect(() => {
+    const fetchProfileAndLocations = async () => {
+      try {
+        const [profRes, empRes] = await Promise.all([
+          api.get("/employees/me").catch(() => null),
+          api.get("/employees").catch(() => null)
+        ]);
+        if (profRes && profRes.data) {
+          setCurrentUserProfile(profRes.data);
+        }
+        if (empRes && empRes.data) {
+          const emps = Array.isArray(empRes.data) ? empRes.data : (empRes.data.data || []);
+          const locs = Array.from(new Set(emps.map(e => e.location || e.branch).filter(Boolean))).sort();
+          setEmployeeLocations(locs);
+        }
+      } catch (err) {
+        console.error("Failed to load user profile or locations:", err);
+      }
+    };
+    fetchProfileAndLocations();
+  }, []);
+
   useEffect(() => {
     fetchRequests();
-  }, [statusFilter]);
+  }, [statusFilter, monthFilter, yearFilter, locationFilter]);
 
   const fetchRequests = async () => {
     try {
       setLoading(true);
-      let query = "";
-      if (statusFilter !== "All") {
-        query = `?status=${statusFilter}`;
-      }
-      const response = await api.get(`/holiday-working-requests${query}`);
+      const params = new URLSearchParams();
+      if (statusFilter !== "All") params.append("status", statusFilter);
+      if (monthFilter !== "All") params.append("month", monthFilter);
+      if (yearFilter !== "All") params.append("year", yearFilter);
+      if (locationFilter !== "All") params.append("location", locationFilter);
+
+      const queryString = params.toString() ? `?${params.toString()}` : "";
+      const response = await api.get(`/holiday-working-requests${queryString}`);
       if (response.data.success) {
         setRequests(response.data.data);
       }
@@ -140,12 +260,48 @@ const HolidayWorkingRequest = () => {
     }
   };
 
+  const uniqueDivisions = Array.from(
+    new Set(requests.map(r => r.division).filter(Boolean))
+  ).sort();
+
   const filteredRequests = requests.filter(req => {
     const matchesSearch =
       req.requestId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      req.projectName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      req.reason.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesSearch;
+      (req.projectName || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (req.reason || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (req.createdByName || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (req.employees || []).some(e => 
+        (e.employeeName || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (e.employeeId || "").toLowerCase().includes(searchQuery.toLowerCase())
+      );
+
+    const matchesDivision =
+      divisionFilter === "All" || req.division === divisionFilter;
+
+    let matchesMonth = true;
+    let matchesYear = true;
+
+    if (req.workingDate) {
+      const wDate = new Date(req.workingDate);
+      if (!isNaN(wDate.getTime())) {
+        if (monthFilter !== "All") {
+          matchesMonth = (wDate.getMonth() + 1) === parseInt(monthFilter, 10);
+        }
+        if (yearFilter !== "All") {
+          matchesYear = wDate.getFullYear() === parseInt(yearFilter, 10);
+        }
+      }
+    }
+
+    let matchesLocation = true;
+    if (locationFilter !== "All") {
+      const locTarget = locationFilter.toLowerCase();
+      const hasEmpLoc = (req.employees || []).some(e => String(e.location || e.branch || '').toLowerCase() === locTarget);
+      const hasReqLoc = String(req.location || '').toLowerCase() === locTarget;
+      matchesLocation = hasEmpLoc || hasReqLoc;
+    }
+
+    return matchesSearch && matchesDivision && matchesMonth && matchesYear && matchesLocation;
   });
 
   const exportToExcel = () => {
@@ -153,22 +309,7 @@ const HolidayWorkingRequest = () => {
       alert("No data available to export.");
       return;
     }
-    
-    const exportData = filteredRequests.map((req, index) => ({
-      "S.no": index + 1,
-      "Request ID": req.requestId,
-      "Date": new Date(req.workingDate).toLocaleDateString(),
-      "Type": req.holidayType,
-      "Division": req.division || "N/A",
-      "Projects": req.projectName || "N/A",
-      "Created By": req.createdByName || "N/A",
-      "Status": req.status,
-    }));
-    
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Requests");
-    XLSX.writeFile(workbook, "Holiday_Working_Requests.xlsx");
+    exportHolidayWorkingRequestsToExcel(filteredRequests);
   };
 
   const exportToPDF = () => {
@@ -178,19 +319,25 @@ const HolidayWorkingRequest = () => {
     }
 
     const doc = new jsPDF("landscape");
-    doc.text("Holiday Working Requests", 14, 15);
+    doc.setFontSize(14);
+    doc.text("Caldim Engineering - Holiday Working Requests Report", 14, 15);
+    doc.setFontSize(9);
+    doc.setTextColor(100);
+    doc.text(`Generated on: ${new Date().toLocaleDateString("en-IN")} | Total Requests: ${filteredRequests.length}`, 14, 21);
 
-    const tableColumn = ["S.no", "Request ID", "Date", "Type", "Division", "Projects", "Created By", "Status"];
+    const tableColumn = ["S.no", "Request ID", "Date", "Type", "Division", "Project", "Shift", "Employees", "Created By", "Status"];
     const tableRows = [];
 
     filteredRequests.forEach((req, index) => {
       const rowData = [
         index + 1,
         req.requestId,
-        new Date(req.workingDate).toLocaleDateString(),
+        formatDate(req.workingDate),
         req.holidayType,
         req.division || "N/A",
         req.projectName || "N/A",
+        req.shiftTiming || "General",
+        (req.employees || []).length,
         req.createdByName || "N/A",
         req.status
       ];
@@ -200,10 +347,11 @@ const HolidayWorkingRequest = () => {
     doc.autoTable({
       head: [tableColumn],
       body: tableRows,
-      startY: 20,
+      startY: 25,
       theme: "grid",
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [30, 32, 80] },
+      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [30, 32, 80], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] }
     });
 
     doc.save("Holiday_Working_Requests.pdf");
@@ -211,81 +359,176 @@ const HolidayWorkingRequest = () => {
 
   return (
     <div className="p-6 w-full">
-      <div className="flex justify-between items-center mb-6">
-        
-        {isManagerOrTL && (
-          <button
-            onClick={handleCreate}
-            className="flex items-center px-4 py-2 bg-[#1e2050] text-white rounded-lg hover:bg-[#2c2f6d] transition-colors shadow-sm"
-          >
-            <Plus className="w-5 h-5 mr-2" />
-            Create Request
-          </button>
-        )}
-      </div>
-
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <div className="p-4 border-b border-gray-200 bg-gray-50 flex flex-col sm:flex-row gap-4 justify-between items-center">
-          <div className="relative flex-1 max-w-md">
+          <div className="relative flex-1 max-w-md w-full">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
               type="text"
-              placeholder="Search requests..."
+              placeholder="Search by ID, project, reason, employee..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-sm bg-white"
             />
           </div>
-          <div className="flex gap-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
+            <button
+              onClick={() => setShowFilters(!showFilters)}
+              className={`flex items-center px-4 py-2 border rounded-lg transition-colors text-sm font-medium cursor-pointer ${
+                showFilters || activeFilterCount > 0
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700 font-semibold'
+                  : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+              }`}
             >
-              <option value="All">All Status</option>
-              <option value="Pending HR Approval">Pending HR Approval</option>
-              <option value="Pending General Manager Approval">Pending GM Approval</option>
-              <option value="Approved">Approved</option>
-              <option value="Attendance Pending">Attendance Pending</option>
-              <option value="Completed">Completed</option>
-              <option value="Rejected">Rejected</option>
-            </select>
+              <Filter className="w-4 h-4 mr-2" />
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="ml-2 px-2 py-0.5 text-xs bg-indigo-600 text-white font-bold rounded-full">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+            {isManagerOrTL && (
+              <button
+                onClick={handleCreate}
+                className="flex items-center px-4 py-2 bg-[#1e2050] text-white rounded-lg hover:bg-[#2c2f6d] transition-colors shadow-sm text-sm font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4 mr-1.5" />
+                Create Request
+              </button>
+            )}
             <button 
               onClick={exportToExcel}
-              className="flex items-center px-4 py-2 bg-green-50 border border-green-200 text-green-700 rounded-lg hover:bg-green-100 transition-colors shadow-sm"
+              className="flex items-center px-4 py-2 bg-emerald-50 border border-emerald-300 text-emerald-700 rounded-lg hover:bg-emerald-100 transition-colors shadow-sm text-sm font-semibold cursor-pointer"
+              title="Export all requests with master detailed employee records & unique colors"
             >
-              <Download className="w-4 h-4 mr-2" />
-              Excel
+              <Download className="w-4 h-4 mr-1.5 text-emerald-600" />
+              Export Excel
             </button>
             <button 
               onClick={exportToPDF}
-              className="flex items-center px-4 py-2 bg-red-50 border border-red-200 text-red-700 rounded-lg hover:bg-red-100 transition-colors shadow-sm"
+              className="flex items-center px-4 py-2 bg-red-50 border border-red-200 text-red-700 rounded-lg hover:bg-red-100 transition-colors shadow-sm text-sm font-medium cursor-pointer"
             >
-              <FileText className="w-4 h-4 mr-2" />
+              <FileText className="w-4 h-4 mr-1.5" />
               PDF
             </button>
           </div>
         </div>
 
+        {/* Collapsible Filter Panel */}
+        {showFilters && (
+          <div className="p-4 bg-indigo-50/50 border-b border-gray-200 transition-all duration-200">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center">
+                <Filter className="w-3.5 h-3.5 mr-1.5 text-indigo-600" /> Filter Requests
+              </h4>
+              {activeFilterCount > 0 && (
+                <button
+                  onClick={handleClearFilters}
+                  className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold cursor-pointer underline"
+                >
+                  Clear All Filters
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              {/* Location Filter */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Location</label>
+                <select
+                  value={locationFilter}
+                  onChange={(e) => setLocationFilter(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-xs font-medium"
+                >
+                  <option value="All">All Locations</option>
+                  {uniqueLocations.map(loc => (
+                    <option key={loc} value={loc}>{loc}</option>
+                  ))}
+                </select>
+              </div>
+              {/* Division Filter */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Division</label>
+                <select
+                  value={divisionFilter}
+                  onChange={(e) => setDivisionFilter(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-xs font-medium"
+                >
+                  <option value="All">All Divisions</option>
+                  {uniqueDivisions.map(div => (
+                    <option key={div} value={div}>{div}</option>
+                  ))}
+                </select>
+              </div>
+              {/* Month Filter */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Month</label>
+                <select
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-xs font-medium"
+                >
+                  {monthsList.map(m => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
+              </div>
+              {/* Year Filter */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Year</label>
+                <select
+                  value={yearFilter}
+                  onChange={(e) => setYearFilter(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-xs font-medium"
+                >
+                  <option value="All">All Years</option>
+                  {availableYears.map(yr => (
+                    <option key={yr} value={yr}>{yr}</option>
+                  ))}
+                </select>
+              </div>
+              {/* Status Filter */}
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Status</label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none bg-white text-xs font-medium"
+                >
+                  <option value="All">All Status</option>
+                  <option value="Pending HR Approval">Pending HR Approval</option>
+                  <option value="Pending General Manager Approval">Pending GM Approval</option>
+                  <option value="Approved">Approved</option>
+                  <option value="Attendance Pending">Attendance Pending</option>
+                  <option value="Attendance Verified">Attendance Verified</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-[#1e2050] text-white text-sm">
               <tr>
-                <th className="py-3 px-6 font-medium">S.no</th>
-                <th className="py-3 px-6 font-medium">Request ID</th>
-                <th className="py-3 px-6 font-medium">Date</th>
-                <th className="py-3 px-6 font-medium">Type</th>
-                <th className="py-3 px-6 font-medium">Division</th>
-                <th className="py-3 px-6 font-medium">Projects</th>
-                <th className="py-3 px-6 font-medium">Created By</th>
-                <th className="py-3 px-6 font-medium">Status</th>
-                <th className="py-3 px-6 font-medium text-right">Actions</th>
+                <th className="py-3 px-5 font-medium text-center w-12">S.no</th>
+                <th className="py-3 px-5 font-medium">Request ID</th>
+                <th className="py-3 px-5 font-medium">Date</th>
+                <th className="py-3 px-5 font-medium">Type</th>
+                <th className="py-3 px-5 font-medium">Division</th>
+                <th className="py-3 px-5 font-medium">Projects</th>
+                <th className="py-3 px-5 font-medium text-center">Employees</th>
+                <th className="py-3 px-5 font-medium">Created By</th>
+                <th className="py-3 px-5 font-medium text-center">Status</th>
+                <th className="py-3 px-5 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 <tr>
-                  <td colSpan="9" className="py-8 text-center text-gray-500">
+                  <td colSpan="10" className="py-8 text-center text-gray-500">
                     <div className="flex justify-center items-center">
                       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
                       <span className="ml-2">Loading requests...</span>
@@ -294,102 +537,115 @@ const HolidayWorkingRequest = () => {
                 </tr>
               ) : filteredRequests.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="py-8 text-center text-gray-500">
+                  <td colSpan="10" className="py-8 text-center text-gray-500">
                     <FileText className="w-12 h-12 mx-auto text-gray-300 mb-3" />
                     <p className="text-lg font-medium text-gray-900">No requests found</p>
                     <p className="text-sm">Try adjusting your search or filters</p>
                   </td>
                 </tr>
               ) : (
-                filteredRequests.map((req, index) => (
-                  <tr key={req._id} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-4 px-6 text-sm text-gray-500">
-                      {index + 1}
-                    </td>
-                    <td className="py-4 px-6 text-sm font-medium text-indigo-600">
-                      {req.requestId}
-                    </td>
-                    <td className="py-4 px-6 text-sm text-gray-900">
-                      {new Date(req.workingDate).toLocaleDateString()}
-                    </td>
-                    <td className="py-4 px-6 text-sm text-gray-500">
-                      {req.holidayType}
-                    </td>
-                    <td className="py-4 px-6 text-sm text-gray-900">
-                      {req.division || "N/A"}
-                    </td>
-                    <td className="py-4 px-6 text-sm text-gray-900">
-                      {req.projectName || "N/A"}
-                    </td>
-                    <td className="py-4 px-6 text-sm text-gray-900">
-                      {req.createdByName || "N/A"}
-                    </td>
-                    <td className="py-4 px-6">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getStatusColor(req.status)}`}>
-                        {req.status}
-                      </span>
-                    </td>
-                    <td className="py-4 px-6 text-right">
-                      <div className="flex justify-end gap-2">
+                filteredRequests.map((req, index) => {
+                  const empList = req.employees || [];
+                  return (
+                    <tr key={req._id} className="hover:bg-gray-50 transition-colors">
+                      <td className="py-4 px-5 text-sm text-gray-500 text-center font-medium">
+                        {index + 1}
+                      </td>
+                      <td className="py-4 px-5 text-sm font-bold text-indigo-700">
+                        {req.requestId}
+                      </td>
+                      <td className="py-4 px-5 text-sm font-medium text-gray-900">
+                        {formatDate(req.workingDate)}
+                      </td>
+                      <td className="py-4 px-5 text-sm text-gray-600">
+                        {req.holidayType}
+                      </td>
+                      <td className="py-4 px-5 text-sm text-gray-900">
+                        {req.division || "N/A"}
+                      </td>
+                      <td className="py-4 px-5 text-sm font-semibold text-blue-700">
+                        {req.projectName || "N/A"}
+                      </td>
+                      <td className="py-4 px-5 text-center">
                         <button
                           onClick={() => handleView(req)}
-                          className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                          title="View Details"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:text-indigo-900 transition-colors border border-indigo-200 cursor-pointer shadow-2xs"
+                          title="Click to view all employees in this request"
                         >
-                          <Eye className="w-5 h-5" />
+                          <Users className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>{empList.length} {empList.length === 1 ? 'Employee' : 'Employees'}</span>
                         </button>
-                        {(req.status === "Attendance Pending" || req.status === "Approved") && isHR && (
+                      </td>
+                      <td className="py-4 px-5 text-sm text-gray-900">
+                        {req.createdByName || "N/A"}
+                      </td>
+                      <td className="py-4 px-5 text-center">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getStatusColor(req.status)}`}>
+                          {req.status}
+                        </span>
+                      </td>
+                      <td className="py-4 px-5 text-right">
+                        <div className="flex justify-end gap-1.5">
                           <button
-                            onClick={() => handleVerify(req)}
-                            className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                            title="Verify Attendance"
+                            onClick={() => handleView(req)}
+                            className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                            title="View Full Information & Employee List"
                           >
-                            <ClipboardCheck className="w-5 h-5" />
+                            <Eye className="w-4 h-4" />
                           </button>
-                        )}
-                        {((req.status === "Pending HR Approval" && isHR) ||
-                          (req.status === "Pending General Manager Approval" && isGM)) && (
+                          {(req.status === "Attendance Pending" || req.status === "Approved") && isHR && (
+                            <button
+                              onClick={() => handleVerify(req)}
+                              className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                              title="Verify Attendance"
+                            >
+                              <ClipboardCheck className="w-4 h-4" />
+                            </button>
+                          )}
+                          {((req.status === "Pending HR Approval" && isHR) ||
+                            (req.status === "Pending General Manager Approval" && isGM)) && (
+                              <>
+                                <button
+                                  onClick={() => handleQuickApprove(req)}
+                                  disabled={actionLoading[req._id]}
+                                  className="p-1.5 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors disabled:opacity-50"
+                                  title="Approve Request"
+                                >
+                                  <Check className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleQuickReject(req)}
+                                  disabled={actionLoading[req._id]}
+                                  className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
+                                  title="Reject Request"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+                          {canEditDelete && req.status === "Pending HR Approval" && (
                             <>
                               <button
-                                onClick={() => handleQuickApprove(req)}
-                                disabled={actionLoading[req._id]}
-                                className="p-2 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors disabled:opacity-50"
-                                title="Approve Request"
+                                onClick={() => handleEdit(req)}
+                                className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                title="Edit Request"
                               >
-                                <Check className="w-5 h-5" />
+                                <Edit className="w-4 h-4" />
                               </button>
                               <button
-                                onClick={() => handleQuickReject(req)}
-                                disabled={actionLoading[req._id]}
-                                className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-50"
-                                title="Reject Request"
+                                onClick={() => handleDelete(req._id)}
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Delete Request"
                               >
-                                <X className="w-5 h-5" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </>
                           )}
-                        {canEditDelete && req.status === "Pending HR Approval" && (
-                          <>
-                            <button
-                              onClick={() => handleEdit(req)}
-                              className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                              title="Edit Request"
-                            >
-                              <Edit className="w-5 h-5" />
-                            </button>
-                            <button
-                              onClick={() => handleDelete(req._id)}
-                              className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Delete Request"
-                            >
-                              <Trash2 className="w-5 h-5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

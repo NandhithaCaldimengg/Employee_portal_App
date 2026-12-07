@@ -3,6 +3,7 @@ const router = express.Router();
 const auth = require("../middleware/auth");
 const ConferenceBooking = require("../models/ConferenceBooking");
 const Employee = require("../models/Employee");
+const notificationService = require("../services/notificationService");
 
 // Helper to check overlap
 const checkOverlap = async (date, startTime, endTime, excludeId = null) => {
@@ -95,6 +96,131 @@ function minToTime(min) {
   const h = Math.floor(min / 60);
   const m = min % 60;
   return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
+}
+
+async function sendBookingSubmittedEmail(booking, employee) {
+  try {
+    const { sendZohoMail } = require("../zohoMail.service");
+    const User = require("../models/User");
+    
+    // 1. Fetch active employees strictly located in Hosur (matching location "Hosur" or "Hosur Office" or "Bagalur")
+    const hosurEmployees = await Employee.find({
+      status: { $ne: "Inactive" },
+      location: { $regex: /hosur|bagalur/i }
+    }).select("employeeId name designation position role email officialEmail location");
+
+    const hosurEmpIds = hosurEmployees.map(e => e.employeeId).filter(Boolean);
+
+    // 2. Fetch User accounts with Team Lead, HR, GM, Director, Manager roles for Hosur employees
+    const targetUserRoles = ["teamlead", "manager", "projectmanager", "hr", "director", "admin"];
+    const hosurRoleUsers = await User.find({
+      employeeId: { $in: hosurEmpIds },
+      role: { $in: targetUserRoles }
+    }).select("employeeId email role");
+
+    const userEmpIdsWithTargetRole = new Set(hosurRoleUsers.map(u => String(u.employeeId)));
+
+    // 3. Target designations/positions: Team Leads, HR, GM (General Manager), Director, Managers
+    const targetDesignationRegex = /team\s*lead|\btl\b|project\s*manager|admin\s*manager|general\s*manager|\bgm\b|\bhr\b|director|manager/i;
+
+    const filteredRecipients = hosurEmployees.filter(emp => {
+      const isTargetDesignation = targetDesignationRegex.test(emp.designation || "") || 
+                                  targetDesignationRegex.test(emp.position || "") ||
+                                  targetDesignationRegex.test(emp.role || "");
+      const hasTargetUserRole = userEmpIdsWithTargetRole.has(String(emp.employeeId));
+      return isTargetDesignation || hasTargetUserRole;
+    });
+
+    // 4. Extract unique official emails for Hosur recipients ONLY (excluding Chennai location completely)
+    const recipientEmails = [...new Set(
+      filteredRecipients
+        .map(e => (e.officialEmail || e.email || "").trim())
+        .filter(Boolean)
+    )];
+
+    if (recipientEmails.length === 0) {
+      console.log("⚠️ No Hosur location Team Leads, HR, GM, or Directors found to notify.");
+      return;
+    }
+
+    console.log(`📧 Sending Office Sync booking notification ONLY to Hosur location recipients: ${recipientEmails.join(", ")}`);
+
+    const formattedDate = new Date(booking.date).toLocaleDateString('en-US', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    });
+
+    const formatTime12h = (timeStr) => {
+      const [h, m] = timeStr.split(":");
+      const hour = parseInt(h);
+      const ampm = hour >= 12 ? "PM" : "AM";
+      const displayHour = hour % 12 || 12;
+      return `${displayHour}:${m} ${ampm}`;
+    };
+
+    const timeRange = `${formatTime12h(booking.startTime)} - ${formatTime12h(booking.endTime)}`;
+
+    const subject = `New Office Sync Booking: ${booking.title} by ${booking.bookedByName}`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; line-height: 1.6; padding: 20px; max-width: 750px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; color: #333;">
+        <h2 style="color: #4F46E5; margin-top: 0; padding-bottom: 10px; border-bottom: 2px solid #4F46E5;">Office Sync - New Booking Request</h2>
+        <p style="font-size: 16px; margin-bottom: 20px;">A new booking request has been submitted for the conference room.</p>
+        
+        <div style="background: #f8f9fa; padding: 15px; border-radius: 6px; margin-bottom: 20px;">
+          <h3 style="color: #4F46E5; margin-top: 0; margin-bottom: 12px; font-size: 16px;">Booking Details</h3>
+          <table style="width: 100%; border-collapse: collapse;">
+            <tr>
+              <td style="padding: 8px 0; color: #666; width: 150px;"><strong>Title:</strong></td>
+              <td style="padding: 8px 0; color: #333;">${booking.title}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #666;"><strong>Booked By:</strong></td>
+              <td style="padding: 8px 0; color: #333;">${booking.bookedByName} (${employee?.designation || 'TL/Manager'})</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #666;"><strong>Division:</strong></td>
+              <td style="padding: 8px 0; color: #333;">${booking.division}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #666;"><strong>Location:</strong></td>
+              <td style="padding: 8px 0; color: #333;">${booking.location}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #666;"><strong>Date:</strong></td>
+              <td style="padding: 8px 0; color: #333;">${formattedDate}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #666;"><strong>Time Slot:</strong></td>
+              <td style="padding: 8px 0; color: #333; font-weight: bold; color: #4F46E5;">${timeRange}</td>
+            </tr>
+            <tr>
+              <td style="padding: 8px 0; color: #666; vertical-align: top;"><strong>Reason:</strong></td>
+              <td style="padding: 8px 0; color: #333;">${booking.reason || "-"}</td>
+            </tr>
+          </table>
+        </div>
+        
+        <p style="font-size: 14px; color: #666;">This is an automated notification sent to all Team Leads, Project Managers, Admin Managers, and General Managers.</p>
+        
+        <div style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #e0e0e0; color: #999; font-size: 12px; text-align: center;">
+          <p>© ${new Date().getFullYear()} Caldim Engineering. All rights reserved.</p>
+        </div>
+      </div>
+    `;
+
+    await sendZohoMail({
+      to: recipientEmails.join(", "),
+      subject,
+      content: `New Office Sync Booking: ${booking.title} by ${booking.bookedByName}\nDate: ${formattedDate}\nTime: ${timeRange}\nReason: ${booking.reason || '-'}`,
+      html
+    });
+
+    console.log("✅ Office Sync booking notification email sent successfully.");
+  } catch (err) {
+    console.error("❌ Failed to send Office Sync booking email:", err.message);
+  }
 }
 
 // 1. Get all bookings
@@ -256,6 +382,24 @@ router.post("/", auth, async (req, res) => {
       status: initialStatus,
       reason
     });
+
+    // Send email notification asynchronously in the background
+    sendBookingSubmittedEmail(booking, employee);
+
+    // Create in-app notification via notificationService
+    try {
+      await notificationService.createOrUpdateNotification({
+        recipient: req.user._id,
+        sender: req.user._id,
+        title: 'Conference Room Reserved',
+        message: `Your conference room booking "${title}" on ${date} (${finalStartTime} - ${finalEndTime}) is reserved.`,
+        type: 'CONFERENCE_BOOKING',
+        link: '/office-sync',
+        relatedId: booking._id
+      });
+    } catch (notifErr) {
+      console.error('Error creating conference booking notification:', notifErr);
+    }
 
     res.status(201).json(booking);
   } catch (err) {

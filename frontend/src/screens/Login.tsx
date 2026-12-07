@@ -20,7 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authAPI, employeeAPI } from '../services/api';
+import { authAPI, employeeAPI, extensionAPI } from '../services/api';
 
 // Define types based on your actual API structure
 interface LoginResponse {
@@ -55,6 +55,16 @@ interface Announcement {
     startDate?: string;
     endDate?: string;
     priority?: string;
+}
+
+interface ExtensionItem {
+    _id: string;
+    employeeName: string;
+    department: string;
+    designation: string;
+    extensionNumber: string;
+    location: string;
+    status?: string;
 }
 
 // Define navigation type
@@ -198,7 +208,7 @@ const ForgotPasswordModal = React.memo(({
         <Modal
             visible={visible}
             transparent={true}
-            animationType="slide"
+            animationType="fade"
             onRequestClose={onClose}
         >
             <View style={styles.modalOverlay}>
@@ -213,69 +223,54 @@ const ForgotPasswordModal = React.memo(({
                         </TouchableOpacity>
                     </View>
 
-                    <ScrollView
-                        showsVerticalScrollIndicator={false}
-                        keyboardShouldPersistTaps="handled"
-                    >
+                    <ScrollView showsVerticalScrollIndicator={false}>
                         <View style={styles.forgotPasswordContainer}>
                             <Text style={styles.forgotPasswordSubtitle}>
-                                Reset your account password
+                                {step === 1 
+                                    ? "Enter your Employee ID below and we'll send an OTP to your registered email."
+                                    : "Enter the OTP sent to your email and set your new password."
+                                }
                             </Text>
 
-                            {/* Step 1: Employee ID */}
-                            {step === 1 && (
+                            {step === 1 ? (
                                 <View style={styles.inputContainer}>
-                                    <Text style={styles.inputLabel}>Employee ID</Text>
+                                    <Text style={styles.inputLabel}>Employee ID *</Text>
                                     <TextInput
                                         style={styles.input}
-                                        placeholder="Enter your employee ID"
+                                        placeholder="Enter Employee ID"
                                         placeholderTextColor="#999"
                                         value={employeeId}
-                                        onChangeText={(text) => {
-                                            const formatted = text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
-                                            setEmployeeId(formatted);
-                                        }}
+                                        onChangeText={setEmployeeId}
                                         autoCapitalize="characters"
-                                        maxLength={20}
+                                        maxLength={6}
                                         editable={!isSendingOtp}
                                     />
                                 </View>
-                            )}
-
-                            {/* Step 2: OTP and New Password */}
-                            {step === 2 && (
-                                <>
+                            ) : (
+                                <View>
                                     <View style={styles.inputContainer}>
-                                        <Text style={styles.inputLabel}>OTP</Text>
+                                        <Text style={styles.inputLabel}>OTP *</Text>
                                         <TextInput
                                             style={styles.input}
                                             placeholder="Enter OTP"
                                             placeholderTextColor="#999"
                                             value={otp}
-                                            onChangeText={(text) => {
-                                                // Removed strict digit constraint to match web
-                                                setOtp(text);
-                                            }}
+                                            onChangeText={setOtp}
+                                            keyboardType="number-pad"
+                                            maxLength={6}
                                             editable={!isResetting}
                                         />
                                         <View style={styles.otpTimerContainer}>
                                             {otpSecondsLeft > 0 ? (
-                                                <Text style={styles.otpTimerText}>
-                                                    OTP expires in {formatTime(otpSecondsLeft)}
-                                                </Text>
+                                                <Text style={styles.otpTimerText}>OTP valid for: {formatTime(otpSecondsLeft)}</Text>
                                             ) : (
-                                                <Text style={styles.otpExpiredText}>
-                                                    OTP expired
-                                                </Text>
+                                                <Text style={styles.otpExpiredText}>OTP Expired</Text>
                                             )}
-                                            <TouchableOpacity
+                                            <TouchableOpacity 
+                                                disabled={!canResendOtp || isSendingOtp} 
                                                 onPress={handleResendOtp}
-                                                disabled={!canResendOtp || isSendingOtp}
                                             >
-                                                <Text style={[
-                                                    styles.resendOtpText,
-                                                    (!canResendOtp || isSendingOtp) && styles.resendOtpDisabled
-                                                ]}>
+                                                <Text style={[styles.resendOtpText, !canResendOtp && styles.resendOtpDisabled]}>
                                                     Resend OTP
                                                 </Text>
                                             </TouchableOpacity>
@@ -283,7 +278,7 @@ const ForgotPasswordModal = React.memo(({
                                     </View>
 
                                     <View style={styles.inputContainer}>
-                                        <Text style={styles.inputLabel}>New Password</Text>
+                                        <Text style={styles.inputLabel}>New Password *</Text>
                                         <View style={styles.passwordContainer}>
                                             <TextInput
                                                 style={[styles.input, styles.passwordInput]}
@@ -291,9 +286,8 @@ const ForgotPasswordModal = React.memo(({
                                                 placeholderTextColor="#999"
                                                 secureTextEntry={!showNewPassword}
                                                 value={newPassword}
-                                                onChangeText={(text) => {
-                                                    setNewPassword(text);
-                                                }}
+                                                onChangeText={setNewPassword}
+                                                maxLength={16}
                                                 editable={!isResetting}
                                             />
                                             <TouchableOpacity
@@ -307,7 +301,7 @@ const ForgotPasswordModal = React.memo(({
                                             </TouchableOpacity>
                                         </View>
                                     </View>
-                                </>
+                                </View>
                             )}
 
                             {/* Message Display */}
@@ -406,6 +400,13 @@ const Login = () => {
     // Modal states
     const [showHolidays, setShowHolidays] = useState(false);
     const [showUpdates, setShowUpdates] = useState(false);
+    const [showExtensionDirectory, setShowExtensionDirectory] = useState(false);
+
+    // Phone Extension Directory States
+    const [publicExtensions, setPublicExtensions] = useState<ExtensionItem[]>([]);
+    const [extensionLoading, setExtensionLoading] = useState(false);
+    const [extensionSearch, setExtensionSearch] = useState('');
+    const [extensionLocationTab, setExtensionLocationTab] = useState<'All' | 'Hosur' | 'Chennai'>('All');
 
     // Announcements state - fetched from API
     const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -432,10 +433,39 @@ const Login = () => {
         { date: 'REGIONAL', day: 'CHOOSE ONE', occasion: 'REGIONAL HOLIDAY (TELUGU NEW YEAR / GOOD FRIDAY / BAKRID / CHRISTMAS)' }
     ], []);
 
-    // Fetch announcements from API on component mount
+    // Fetch announcements and extensions from API on component mount
     useEffect(() => {
         fetchAnnouncements();
+        fetchExtensions();
     }, []);
+
+    const fetchExtensions = async () => {
+        try {
+            setExtensionLoading(true);
+            const response = await extensionAPI.getPublic();
+            setPublicExtensions(Array.isArray(response.data) ? response.data : []);
+        } catch (error) {
+            console.error('Error fetching extensions:', error);
+            setPublicExtensions([]);
+        } finally {
+            setExtensionLoading(false);
+        }
+    };
+
+    const filteredPublicExtensions = useMemo(() => {
+        const q = extensionSearch.toLowerCase().trim();
+        const list = publicExtensions.filter((ext) => {
+            const nameStr = (ext.employeeName || '').toLowerCase();
+            const deptStr = (ext.department || '').toLowerCase();
+            const desigStr = (ext.designation || '').toLowerCase();
+            const extNoStr = (ext.extensionNumber || '').toLowerCase();
+            const matchSearch = !q || nameStr.includes(q) || deptStr.includes(q) || desigStr.includes(q) || extNoStr.includes(q);
+
+            const matchLocation = extensionLocationTab === 'All' || ext.location === extensionLocationTab;
+            return matchSearch && matchLocation;
+        });
+        return list.sort((a, b) => (a.employeeName || '').localeCompare(b.employeeName || ''));
+    }, [publicExtensions, extensionSearch, extensionLocationTab]);
 
     const fetchAnnouncements = async () => {
         try {
@@ -750,6 +780,120 @@ const Login = () => {
         </Modal>
     ), [showUpdates, announcements, loadingAnnouncements]);
 
+    // Extension Directory Modal Component
+    const ExtensionDirectoryModal = useMemo(() => () => (
+        <Modal
+            visible={showExtensionDirectory}
+            transparent={true}
+            animationType="fade"
+            onRequestClose={() => setShowExtensionDirectory(false)}
+        >
+            <View style={styles.modalOverlay}>
+                <View style={[styles.modalContent, styles.extensionModalContent]}>
+                    {/* Header */}
+                    <View style={styles.modalHeader}>
+                        <View style={styles.extensionHeaderLeft}>
+                            <View style={styles.extensionHeaderIconContainer}>
+                                <Text style={styles.extensionHeaderIcon}>☎</Text>
+                            </View>
+                            <View>
+                                <Text style={styles.modalTitle}>Extension Directory</Text>
+                                <Text style={styles.extensionHeaderSubtitle}>Official internal contact extensions</Text>
+                            </View>
+                        </View>
+                        <View style={styles.extensionHeaderRight}>
+                            <TouchableOpacity
+                                onPress={() => setShowExtensionDirectory(false)}
+                                style={styles.closeButton}
+                            >
+                                <Text style={styles.closeButtonText}>✕</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    {/* Filter Tabs */}
+                    <View style={styles.tabsContainer}>
+                        <TouchableOpacity
+                            style={[styles.tabButton, extensionLocationTab === 'All' && styles.tabButtonActive]}
+                            onPress={() => setExtensionLocationTab('All')}
+                        >
+                            <Text style={[styles.tabButtonText, extensionLocationTab === 'All' && styles.tabButtonTextActive]}>🌐 All</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.tabButton, extensionLocationTab === 'Chennai' && styles.tabButtonActive]}
+                            onPress={() => setExtensionLocationTab('Chennai')}
+                        >
+                            <Text style={[styles.tabButtonText, extensionLocationTab === 'Chennai' && styles.tabButtonTextActive]}>🏢 Chennai</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.tabButton, extensionLocationTab === 'Hosur' && styles.tabButtonActive]}
+                            onPress={() => setExtensionLocationTab('Hosur')}
+                        >
+                            <Text style={[styles.tabButtonText, extensionLocationTab === 'Hosur' && styles.tabButtonTextActive]}>🏭 Hosur</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* Search Bar */}
+                    <View style={styles.searchContainer}>
+                        <TextInput
+                            style={styles.searchInput}
+                            value={extensionSearch}
+                            onChangeText={setExtensionSearch}
+                            placeholder="Search Name, Dept, or Ext Number..."
+                            placeholderTextColor="#999"
+                        />
+                        {extensionSearch ? (
+                            <TouchableOpacity onPress={() => setExtensionSearch('')} style={styles.searchClearButton}>
+                                <Text style={styles.searchClearText}>✕</Text>
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
+
+                    {/* Scrollable list */}
+                    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listScrollContent}>
+                        {extensionLoading ? (
+                            <View style={styles.loadingContainer}>
+                                <ActivityIndicator size="small" color={COLORS.primary} />
+                                <Text style={styles.loadingAnnouncementsText}>Loading Directory...</Text>
+                            </View>
+                        ) : filteredPublicExtensions.length === 0 ? (
+                            <View style={styles.emptyUpdates}>
+                                <Text style={styles.emptyUpdatesText}>No extensions found</Text>
+                            </View>
+                        ) : (
+                            filteredPublicExtensions.map((item) => (
+                                <View key={item._id} style={styles.extensionCard}>
+                                    <View style={styles.extensionCardLeft}>
+                                        <Text style={styles.extensionEmpName}>{item.employeeName}</Text>
+                                        <Text style={styles.extensionEmpSub}>{item.designation || 'Staff'} • {item.department}</Text>
+                                        <View style={[
+                                            styles.locationBadge,
+                                            item.location === 'Hosur' ? styles.locationBadgeHosur : styles.locationBadgeChennai
+                                        ]}>
+                                            <Text style={[
+                                                styles.locationBadgeText,
+                                                item.location === 'Hosur' ? styles.locationBadgeTextHosur : styles.locationBadgeTextChennai
+                                            ]}>
+                                                {item.location}
+                                            </Text>
+                                        </View>
+                                    </View>
+                                    <View style={styles.extensionCardRight}>
+                                        <Text style={styles.extensionNumberText}>{item.extensionNumber}</Text>
+                                    </View>
+                                </View>
+                            ))
+                        )}
+                    </ScrollView>
+
+                    <View style={styles.modalFooter}>
+                        <Text style={styles.footerText}>© 2026 CALDIM Engineering Pvt. Ltd.</Text>
+                    </View>
+                </View>
+            </View>
+        </Modal>
+    ), [showExtensionDirectory, publicExtensions, extensionLoading, extensionSearch, extensionLocationTab, filteredPublicExtensions]);
+
     return (
         <SafeAreaView style={styles.container}>
             <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
@@ -764,6 +908,7 @@ const Login = () => {
             {/* Modals */}
             <HolidaysModal />
             <UpdatesModal />
+            <ExtensionDirectoryModal />
             <ForgotPasswordModal
                 visible={showForgotPassword}
                 onClose={closeForgotPassword}
@@ -795,7 +940,10 @@ const Login = () => {
                                 style={styles.logo}
                                 resizeMode="contain"
                             />
-                            <Text style={styles.companyName}>CALDIM</Text>
+                            <View style={styles.logoTextContainer}>
+                                <Text style={styles.companyName}>CALDIM</Text>
+                                <Text style={styles.companySubName}>ENGINEERING PRIVATE LIMITED</Text>
+                            </View>
                         </View>
 
                         {/* Login Box */}
@@ -884,6 +1032,26 @@ const Login = () => {
                                 )}
                             </TouchableOpacity>
                         </View>
+
+                        {/* Extension Directory Trigger Button */}
+                        <TouchableOpacity
+                            style={styles.extensionDirectoryButton}
+                            onPress={() => setShowExtensionDirectory(true)}
+                            disabled={isLoading}
+                        >
+                            <View style={styles.extensionButtonLeft}>
+                                <View style={styles.phoneIconCircle}>
+                                    <Text style={styles.phoneIconText}>📞</Text>
+                                </View>
+                                <View style={styles.extensionButtonTextContainer}>
+                                    <Text style={styles.extensionButtonTitle}>OFFICE EXTENSION DIRECTORY</Text>
+                                    <Text style={styles.extensionButtonSubtitle}>Click to view internal contact numbers</Text>
+                                </View>
+                            </View>
+                            <View style={styles.activeBadge}>
+                                <Text style={styles.activeBadgeText}>{publicExtensions.length} Active</Text>
+                            </View>
+                        </TouchableOpacity>
 
                         {/* Bottom Buttons */}
                         <View style={styles.bottomButtonsContainer}>
@@ -1344,6 +1512,231 @@ const styles = StyleSheet.create({
     footerText: {
         color: 'rgba(102, 102, 102, 0.5)',
         fontSize: 12,
+    },
+    // New Styles
+    logoTextContainer: {
+        flexDirection: 'column',
+        justifyContent: 'center',
+    },
+    companySubName: {
+        fontSize: 10,
+        fontWeight: 'bold',
+        color: '#ff8c00',
+        letterSpacing: 1.5,
+        marginTop: 2,
+    },
+    extensionDirectoryButton: {
+        width: '100%',
+        maxWidth: 400,
+        alignSelf: 'center',
+        backgroundColor: 'rgba(26, 35, 126, 0.4)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.3)',
+        borderRadius: 16,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 20,
+    },
+    extensionButtonLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flex: 1,
+    },
+    phoneIconCircle: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 12,
+    },
+    phoneIconText: {
+        fontSize: 18,
+    },
+    extensionButtonTextContainer: {
+        flex: 1,
+    },
+    extensionButtonTitle: {
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: COLORS.white,
+        letterSpacing: 0.5,
+    },
+    extensionButtonSubtitle: {
+        fontSize: 10,
+        color: 'rgba(255, 255, 255, 0.7)',
+        marginTop: 2,
+    },
+    activeBadge: {
+        backgroundColor: 'rgba(255, 255, 255, 0.15)',
+        borderRadius: 12,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.2)',
+    },
+    activeBadgeText: {
+        fontSize: 10,
+        fontWeight: 'bold',
+        color: '#00E5FF',
+    },
+    extensionModalContent: {
+        maxHeight: '85%',
+    },
+    extensionHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flex: 1,
+    },
+    extensionHeaderIconContainer: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        backgroundColor: 'rgba(26, 35, 126, 0.1)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 10,
+    },
+    extensionHeaderIcon: {
+        fontSize: 20,
+        color: COLORS.primary,
+    },
+    extensionHeaderSubtitle: {
+        fontSize: 10,
+        color: COLORS.gray,
+        marginTop: 2,
+    },
+    extensionHeaderRight: {
+        marginLeft: 10,
+    },
+    tabsContainer: {
+        flexDirection: 'row',
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        backgroundColor: 'rgba(0, 0, 0, 0.03)',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(0, 0, 0, 0.05)',
+        gap: 8,
+    },
+    tabButton: {
+        flex: 1,
+        paddingVertical: 8,
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'transparent',
+    },
+    tabButtonActive: {
+        backgroundColor: COLORS.primary,
+    },
+    tabButtonText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: COLORS.gray,
+    },
+    tabButtonTextActive: {
+        color: COLORS.white,
+    },
+    searchContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(0, 0, 0, 0.05)',
+        position: 'relative',
+    },
+    searchInput: {
+        flex: 1,
+        backgroundColor: '#F5F5F5',
+        borderWidth: 1,
+        borderColor: '#E0E0E0',
+        borderRadius: 10,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        fontSize: 13,
+        color: COLORS.black,
+        paddingRight: 32,
+    },
+    searchClearButton: {
+        position: 'absolute',
+        right: 24,
+        top: 20,
+    },
+    searchClearText: {
+        fontSize: 14,
+        color: COLORS.gray,
+        fontWeight: 'bold',
+    },
+    listScrollContent: {
+        padding: 16,
+        gap: 10,
+    },
+    extensionCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 14,
+        backgroundColor: 'rgba(10, 15, 44, 0.03)',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(10, 15, 44, 0.06)',
+    },
+    extensionCardLeft: {
+        flex: 1,
+        gap: 4,
+    },
+    extensionEmpName: {
+        fontSize: 14,
+        fontWeight: 'bold',
+        color: COLORS.primary,
+    },
+    extensionEmpSub: {
+        fontSize: 11,
+        color: COLORS.gray,
+    },
+    locationBadge: {
+        alignSelf: 'flex-start',
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 6,
+        borderWidth: 0.5,
+        marginTop: 2,
+    },
+    locationBadgeHosur: {
+        backgroundColor: 'rgba(255, 140, 0, 0.1)',
+        borderColor: 'rgba(255, 140, 0, 0.3)',
+    },
+    locationBadgeChennai: {
+        backgroundColor: 'rgba(26, 35, 126, 0.1)',
+        borderColor: 'rgba(26, 35, 126, 0.3)',
+    },
+    locationBadgeText: {
+        fontSize: 9,
+        fontWeight: 'bold',
+    },
+    locationBadgeTextHosur: {
+        color: '#d47300',
+    },
+    locationBadgeTextChennai: {
+        color: COLORS.secondary,
+    },
+    extensionCardRight: {
+        backgroundColor: 'rgba(26, 35, 126, 0.06)',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(26, 35, 126, 0.1)',
+    },
+    extensionNumberText: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: COLORS.secondary,
     },
 });
 

@@ -13,11 +13,11 @@ const getAPI_BASE_URL = () => {
   }
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
   const protocol = typeof window !== 'undefined' ? window.location.protocol : 'http:';
-  const isLocal = hostname === 'localhost' || 
-                  hostname === '127.0.0.1' || 
-                  /^192\.168\./.test(hostname) || 
-                  /^10\./.test(hostname) || 
-                  /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname);
+  const isLocal = hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    /^192\.168\./.test(hostname) ||
+    /^10\./.test(hostname) ||
+    /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname);
   if (isLocal) {
     return `${protocol}//${hostname}:5003/api`;
   }
@@ -69,13 +69,17 @@ export const authAPI = {
 };
 
 export const employeeAPI = {
+  getAll: (status) => api.get('/employees', { params: { status } }),
   getAllEmployees: (status) => api.get('/employees', { params: { status } }),
   getEmployeeById: (id) => api.get(`/employees/${id}`),
   getMyProfile: () => api.get('/employees/me'),
+  getProfile: () => api.get('/employees/me'),
   createEmployee: (data) => api.post('/employees', data),
   updateEmployee: (id, data) => api.put(`/employees/${id}`, data),
   updateMyProfile: (data) => api.put('/employees/me', data),
   deleteEmployee: (id) => api.delete(`/employees/${id}`),
+  // Admin trigger to migrate Base64 images to Cloudinary on server
+  migrateCloudinary: () => api.post('/employees/admin/migrate-cloudinary'),
   // Get employees for timesheet purposes only (limited data)
   getTimesheetEmployees: () => api.get('/employees/timesheet/employees'),
 };
@@ -124,7 +128,9 @@ export const projectAPI = {
   getAllProjects: () => api.get('/projects'),
   createProject: (data) => api.post('/projects', data),
   updateProject: (id, data) => api.put(`/projects/${id}`, data),
-  deleteProject: (id) => api.delete(`/projects/${id}`),
+  deleteProject: (id, params) => api.delete(`/projects/${id}`, { data: params, params }),
+  getAuditLogs: () => api.get('/projects/audit-logs'),
+  getProjectAuditLogs: (id) => api.get(`/projects/${id}/audit-logs`),
 };
 
 export const policyAPI = {
@@ -146,9 +152,18 @@ export const leaveAPI = {
   runAllocation: (data) => api.post('/leaves/run-allocation', data),
   getAllocationHistory: () => api.get('/leaves/allocation-history'),
   updateStatus: (id, status, rejectionReason) => api.put(`/leaves/${id}/status`, { status, rejectionReason }),
+  approve: (id) => api.put(`/leaves/${id}/status`, { status: 'Approved' }),
+  reject: (id, rejectionReason) => api.put(`/leaves/${id}/status`, { status: 'Rejected', rejectionReason }),
   update: (id, data) => api.put(`/leaves/${id}`, data),
   remove: (id) => api.delete(`/leaves/${id}`),
+  cancel: (id) => api.delete(`/leaves/${id}`),
+  delete: (id) => api.delete(`/leaves/${id}`),
   getPreviewSplit: (days, employeeId, leaveType, excludeLeaveId) => api.get('/leaves/preview-split', { params: { days, employeeId, leaveType, excludeLeaveId } }),
+  calculateSplit: (params) => {
+    const { days, totalDays, requestedType, leaveType, excludeLeaveId, employeeId, startDate, endDate, dayType } = params || {};
+    const d = days || totalDays;
+    return api.get('/leaves/preview-split', { params: { days: d, employeeId, leaveType: leaveType || requestedType, excludeLeaveId, startDate, endDate, dayType } });
+  },
   downloadDocument: (documentUrl) => {
     const raw = typeof documentUrl === 'string' ? documentUrl.trim() : '';
     if (!raw) return Promise.reject(new Error('Invalid documentUrl'));
@@ -221,6 +236,8 @@ export const adminTimesheetAPI = {
   approve: (id) => api.put(`/admin-timesheet/approve/${id}`),
   reject: (id, reason) => api.put(`/admin-timesheet/reject/${id}`, { reason }),
   summary: (params) => api.get('/admin-timesheet/summary', { params }),
+  getMonthlyShiftAllowance: (params) => api.get('/admin-timesheet/monthly-shift-allowance', { params }),
+  getMonthlyPermissionReport: (params) => api.get('/admin-timesheet/monthly-permission-report', { params }),
 };
 
 export const specialPermissionAPI = {
@@ -229,6 +246,17 @@ export const specialPermissionAPI = {
   list: (params) => api.get('/special-permissions/list', { params }),
   approve: (id) => api.put(`/special-permissions/approve/${id}`),
   reject: (id, reason) => api.put(`/special-permissions/reject/${id}`, { reason }),
+  getAuditLogs: (params) => api.get('/special-permissions/audit-logs', { params }),
+};
+
+export const contactDiaryAPI = {
+  list: (params) => api.get('/contact-diary', { params }),
+  getEmergency: () => api.get('/contact-diary/emergency'),
+  getCategories: () => api.get('/contact-diary/categories'),
+  getLocations: () => api.get('/contact-diary/locations'),
+  create: (data) => api.post('/contact-diary', data),
+  update: (id, data) => api.put(`/contact-diary/${id}`, data),
+  toggleStatus: (id, status) => api.patch(`/contact-diary/${id}/status`, { status }),
 };
 
 export const attendanceApprovalAPI = {
@@ -241,6 +269,7 @@ export const attendanceApprovalAPI = {
 export const teamAPI = {
   getLeaders: (type) => api.get('/teams/leaders', type ? { params: { type } } : undefined),
   list: () => api.get('/teams'),
+  getMyTeam: () => api.get('/teams/my-team'),
   getByCode: (teamCode) => api.get(`/teams/${encodeURIComponent(teamCode)}`),
   upsert: (data) => api.post('/teams', data),
   addMember: (teamCode, employeeId) => api.post(`/teams/${encodeURIComponent(teamCode)}/members`, { employeeId }),
@@ -264,20 +293,20 @@ export const performanceAPI = {
   createSelfAppraisal: (data) => api.post('/performance/self-appraisals', data),
   updateSelfAppraisal: (id, data) => api.put(`/performance/self-appraisals/${id}`, data),
   deleteSelfAppraisal: (id) => api.delete(`/performance/self-appraisals/${id}`),
-  
+
   // For Team Appraisal (Manager View)
   getTeamAppraisals: () => api.get('/performance/team-appraisals'),
   updateTeamAppraisal: (id, data) => api.put(`/performance/team-appraisals/${id}`, data),
   saveManagerReview: (id, data) => api.put(`/performance/team-appraisals/${id}/review`, data),
   submitToReviewer: (id) => api.post(`/performance/team-appraisals/${id}/approve`),
   sendBackToEmployee: (id, data) => api.post(`/performance/team-appraisals/${id}/send-back`, data),
-  
+
   // Reviewer View (Legacy/Specific)
   getReviewerAppraisals: (params) => api.get('/performance/reviewer', { params }),
   updateReviewerAppraisal: (id, data) => api.put(`/performance/reviewer/${id}`, data),
   openReviewerAppraisal: (id) => api.post(`/performance/reviewer/${id}/open`),
   reviewerSubmitToDirector: (ids) => api.post('/performance/reviewer/submit-director', { ids }), // Reviewer's batch submit
-  
+
   getDirectorAppraisals: (params) => api.get('/performance/director', { params }),
   updateDirectorAppraisal: (id, data) => api.put(`/performance/director/${id}`, data),
   openDirectorAppraisal: (id) => api.post(`/performance/director/${id}/open`),
@@ -425,6 +454,15 @@ export const marriageAllowanceAPI = {
   delete: (id) => api.delete(`/marriage-allowances/${id}`)
 };
 
+export const referralBonusAPI = {
+  list: (params) => api.get('/referral-bonuses', { params }),
+  stats: () => api.get('/referral-bonuses/stats'),
+  getById: (id) => api.get(`/referral-bonuses/${id}`),
+  create: (data) => api.post('/referral-bonuses', data),
+  update: (id, data) => api.put(`/referral-bonuses/${id}`, data),
+  delete: (id) => api.delete(`/referral-bonuses/${id}`)
+};
+
 export const promotionAPI = {
   promoteEmployee: (data) => api.post('/promoteEmployee', data),
   getPromotionHistory: (params) => api.get('/promotionHistory', params ? { params } : undefined),
@@ -441,7 +479,7 @@ export const supportAPI = {
   getTicketById: (id) => api.get(`/support/tickets/${id}`),
   updateStatus: (id, data) => api.put(`/support/tickets/${id}/status`, data),
   addComment: (id, data) => api.post(`/support/tickets/${id}/comments`, data),
-  getDashboardStats: () => api.get('/support/dashboard-stats'),
+  getDashboardStats: (params) => api.get('/support/dashboard-stats', { params }),
 };
 
 // Announcements (management + public active list)
@@ -451,8 +489,12 @@ authAPI.announcement = {
     return res.data;
   },
   getActive: async () => {
-    const res = await api.get('/announcements/active');
-    return res.data;
+    try {
+      const res = await api.get('/announcements/active');
+      return res.data;
+    } catch (err) {
+      return [];
+    }
   },
   create: async (data) => {
     const res = await api.post('/announcements', data);
@@ -471,7 +513,7 @@ authAPI.announcement = {
 export const notificationAPI = {
   getAll: () => api.get('/notifications'),
   markAsRead: (id) => api.put(`/notifications/${id}/read`),
-  markAllAsRead: () => api.put('/notifications/read-all'),
+  markAllAsRead: () => api.put('/notifications/read-all', { markAll: true }),
   delete: (id) => api.delete(`/notifications/${id}`)
 };
 
@@ -486,13 +528,31 @@ export const celebrationAPI = {
 
 export const performancePayAPI = {
   getAll: (params) => api.get('/performance-pay', { params }),
+  getApprovedPayslips: () => api.get('/performance-pay/approved'),
+  getApprovedByEmployee: (employeeId) => api.get(`/performance-pay/employee/${employeeId}`),
   create: (data) => api.post('/performance-pay', data),
   update: (id, data) => api.put(`/performance-pay/${id}`, data),
+  updateTds: (id, data) => api.put(`/performance-pay/${id}/tds`, data),
   remove: (id) => api.delete(`/performance-pay/${id}`),
   approve: (ids) => api.post('/performance-pay/approve', { ids }),
-  generateLetter: (ids) => api.post('/performance-pay/generate-letter', { ids }),
   credit: (ids) => api.post('/performance-pay/credit', { ids }),
   getPendingPayroll: () => api.get('/performance-pay/pending-payroll'),
+};
+
+export const documentTemplateAPI = {
+  getTemplates: () => api.get('/document-templates/templates'),
+  createTemplate: (data) => api.post('/document-templates/templates', data),
+  getDirectorProfile: () => api.get('/document-templates/director-profile'),
+  updateDirectorProfile: (data) => api.post('/document-templates/director-profile', data),
+  createDocument: (data) => api.post('/document-templates/documents', data),
+  updateDocument: (id, data) => api.put(`/document-templates/documents/${id}`, data),
+  submitDocument: (id) => api.post(`/document-templates/documents/${id}/submit`),
+  approveDocument: (id) => api.post(`/document-templates/documents/${id}/approve`),
+  rejectDocument: (id, data) => api.post(`/document-templates/documents/${id}/reject`, data),
+  logAction: (id, data) => api.post(`/document-templates/documents/${id}/log-action`, data),
+  getDocuments: (params) => api.get('/document-templates/documents', { params }),
+  getDocumentById: (id) => api.get(`/document-templates/documents/${id}`),
+  archiveDocument: (id) => api.delete(`/document-templates/documents/${id}`)
 };
 
 export const conferenceBookingAPI = {
@@ -500,6 +560,59 @@ export const conferenceBookingAPI = {
   create: (data) => api.post('/conference-bookings', data),
   updateStatus: (id, data) => api.put(`/conference-bookings/${id}/status`, data),
   block: (data) => api.post('/conference-bookings/block', data),
+};
+
+export const assetAPI = {
+  getAll: () => api.get('/assets'),
+  create: (data) => api.post('/assets', data),
+  update: (id, data) => api.put(`/assets/${id}`, data),
+  delete: (id) => api.delete(`/assets/${id}`),
+
+  getCategories: () => api.get('/assets/categories'),
+  createCategory: (data) => api.post('/assets/categories', data),
+  deleteCategory: (id) => api.delete(`/assets/categories/${id}`),
+
+  getFieldConfig: () => api.get('/assets/field-config'),
+  updateFieldConfig: (data) => api.put('/assets/field-config', data),
+
+  getAllAllocations: () => api.get('/assets/allocations'),
+  allocate: (data) => api.post('/assets/allocations', data),
+  returnAsset: (id, data) => api.put(`/assets/allocations/${id}/return`, data),
+  addComponentToAllocation: (id, data) => api.put(`/assets/allocations/${id}/components`, data),
+
+  getAllRequests: (params) => api.get('/assets/requests', { params }),
+  getMyRequests: () => api.get('/assets/requests/my'),
+  createRequest: (formData) => api.post('/assets/requests', formData, {
+    headers: formData instanceof FormData ? { 'Content-Type': 'multipart/form-data' } : {}
+  }),
+  approveRequest: (id, remarks) => api.put(`/assets/requests/${id}/approve`, { remarks }),
+  rejectRequest: (id, remarks) => api.put(`/assets/requests/${id}/reject`, { remarks }),
+  allocateAssetForRequest: (id, data) => api.put(`/assets/requests/${id}/allocate`, data),
+  completeRequest: (id) => api.put(`/assets/requests/${id}/complete`),
+  cancelRequest: (id) => api.put(`/assets/requests/${id}/cancel`),
+  deleteRequest: (id) => api.delete(`/assets/requests/${id}`),
+
+
+
+  getAllMaintenance: () => api.get('/assets/maintenance'),
+  createMaintenance: (data) => api.post('/assets/maintenance', data),
+  completeMaintenance: (id, data) => api.put(`/assets/maintenance/${id}/complete`, data),
+  bulkImport: (data) => api.post('/assets/bulk-import', data),
+
+  getHandoverHistory: () => api.get('/assets/handovers/history'),
+  processHandover: (data) => api.post('/assets/handovers', data),
+
+  getExitClearances: () => api.get('/assets/exit-clearances'),
+  updateExitClearance: (id, data) => api.put(`/assets/exit-clearances/${id}`, data),
+};
+
+export const extensionAPI = {
+  getPublic: () => api.get('/extensions/public'),
+  getAll: () => api.get('/extensions'),
+  create: (data) => api.post('/extensions', data),
+  update: (id, data) => api.put(`/extensions/${id}`, data),
+  updateStatus: (id, status) => api.patch(`/extensions/${id}/status`, { status }),
+  delete: (id) => api.delete(`/extensions/${id}`)
 };
 
 export default api;

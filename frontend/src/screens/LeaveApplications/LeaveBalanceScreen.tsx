@@ -1082,7 +1082,7 @@ const LeaveBalanceScreen = () => {
             ) : (
               <FlatList
                 data={historyLeaves}
-                keyExtractor={(item, index) => item._id || index.toString()}
+                keyExtractor={(item, index) => item._id || item.id ? `bal-leave-${item._id || item.id}` : `bal-leave-idx-${index}`}
                 renderItem={({ item }) => {
                   const typeColors = getLeaveTypeColor(item.leaveType);
                   const statusColors = item.status === 'Approved' ? { bg: '#D1FAE5', text: '#065F46' } :
@@ -1098,7 +1098,7 @@ const LeaveBalanceScreen = () => {
                       borderWidth: 1,
                       borderColor: COLORS.border,
                     }}>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                         <View style={[{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 }, { backgroundColor: typeColors.bg }]}>
                           <Text style={{ fontSize: 12, color: typeColors.text, fontWeight: '600' }}>
                             {item.leaveType}
@@ -1111,17 +1111,17 @@ const LeaveBalanceScreen = () => {
                         </View>
                       </View>
                       
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <Text style={{ fontSize: 12, color: COLORS.gray }}>Start Date</Text>
-                        <Text style={{ fontSize: 13, color: COLORS.black }}>{formatDate(item.startDate)}</Text>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <Text style={{ fontSize: 12, color: COLORS.gray, flex: 1 }}>Start Date</Text>
+                        <Text style={{ fontSize: 13, color: COLORS.black, fontWeight: '500', textAlign: 'right' }}>{formatDate(item.startDate)}</Text>
                       </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <Text style={{ fontSize: 12, color: COLORS.gray }}>End Date</Text>
-                        <Text style={{ fontSize: 13, color: COLORS.black }}>{formatDate(item.endDate)}</Text>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <Text style={{ fontSize: 12, color: COLORS.gray, flex: 1 }}>End Date</Text>
+                        <Text style={{ fontSize: 13, color: COLORS.black, fontWeight: '500', textAlign: 'right' }}>{formatDate(item.endDate)}</Text>
                       </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                        <Text style={{ fontSize: 12, color: COLORS.gray }}>Days</Text>
-                        <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.primary }}>{item.totalDays} days</Text>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={{ fontSize: 12, color: COLORS.gray, flex: 1 }}>Days</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.primary, textAlign: 'right' }}>{item.totalDays} day{item.totalDays !== 1 ? 's' : ''}</Text>
                       </View>
                       {item.reason && (
                         <View style={{ marginTop: 8, padding: 8, backgroundColor: COLORS.white, borderRadius: 4 }}>

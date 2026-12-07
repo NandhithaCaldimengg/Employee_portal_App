@@ -17,6 +17,7 @@ const LeaveApplication = require('../models/LeaveApplication');
 const EmployeeLeavePolicy = require('../models/EmployeeLeavePolicy');
 const EmployeeLeaveLedger = require('../models/EmployeeLeaveLedger');
 const { getFinancialYear } = require('../utils/payrollSync');
+const { isExcludedFromLeave, getLeaveExclusionMongoFilter } = require('../config/payrollLeaveExclusions');
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -148,13 +149,16 @@ const runMonthlyAllocation = async (targetDate = new Date()) => {
 
   console.log(`[LeaveAllocation] Starting allocation for ${month}/${year}...`);
 
-  const employees = await Employee.find({ status: 'Active' }).lean();
+  const employees = await Employee.find({
+    status: 'Active',
+    ...getLeaveExclusionMongoFilter('employeeId')
+  }).lean();
   let processedCount = 0;
   let skippedCount = 0;
   const details = [];
 
   for (const emp of employees) {
-    if (!emp.employeeId) continue;
+    if (!emp.employeeId || isExcludedFromLeave(emp.employeeId)) continue;
     const empId = emp.employeeId;
 
     try {
@@ -316,12 +320,15 @@ const runMonthlyAllocation = async (targetDate = new Date()) => {
  * Also updates the real-time LeaveBalance document.
  */
 const applyLeaveToLedger = async (leaveApp) => {
+  const normType = String(leaveApp?.leaveType || '').toUpperCase().replace(/[\s-]+/g, '_');
+  if (normType === 'COMP_OFF') return;
   const empId = leaveApp.employeeId;
   if (!empId) return;
 
   const clUsed = Number(leaveApp.clUsed || 0);
   const slUsed = Number(leaveApp.slUsed || 0);
   const plUsed = Number(leaveApp.plUsed || 0);
+  const blUsed = Number(leaveApp.blUsed || (leaveApp.leaveType === 'BEREAVEMENT' ? leaveApp.totalDays : 0));
   const negativePL = Number(leaveApp.negativePL || 0);
   const lopDays = Number(leaveApp.lopDays || 0);
 
@@ -333,12 +340,9 @@ const applyLeaveToLedger = async (leaveApp) => {
   const deductions = [
     { type: 'CL', used: clUsed },
     { type: 'SL', used: slUsed },
-    { type: 'PL', used: plUsed + negativePL }
+    { type: 'PL', used: plUsed + negativePL },
+    { type: 'BEREAVEMENT', used: blUsed }
   ];
-
-  if (leaveApp.leaveType === 'BEREAVEMENT') {
-    deductions.push({ type: 'BEREAVEMENT', used: Number(leaveApp.totalDays || 0) });
-  }
 
   for (const d of deductions) {
     if (d.used <= 0) continue;
@@ -374,12 +378,15 @@ const applyLeaveToLedger = async (leaveApp) => {
  * Reverse a leave deduction (called when a leave is rejected after approval).
  */
 const reverseLeaveFromLedger = async (leaveApp) => {
+  const normType = String(leaveApp?.leaveType || '').toUpperCase().replace(/[\s-]+/g, '_');
+  if (normType === 'COMP_OFF') return;
   const empId = leaveApp.employeeId;
   if (!empId) return;
 
   const clUsed = Number(leaveApp.clUsed || 0);
   const slUsed = Number(leaveApp.slUsed || 0);
   const plUsed = Number(leaveApp.plUsed || 0);
+  const blUsed = Number(leaveApp.blUsed || (leaveApp.leaveType === 'BEREAVEMENT' ? leaveApp.totalDays : 0));
   const negativePL = Number(leaveApp.negativePL || 0);
   const lopDays = Number(leaveApp.lopDays || 0);
 
@@ -390,12 +397,9 @@ const reverseLeaveFromLedger = async (leaveApp) => {
   const reversals = [
     { type: 'CL', used: clUsed },
     { type: 'SL', used: slUsed },
-    { type: 'PL', used: plUsed + negativePL }
+    { type: 'PL', used: plUsed + negativePL },
+    { type: 'BEREAVEMENT', used: blUsed }
   ];
-
-  if (leaveApp.leaveType === 'BEREAVEMENT') {
-    reversals.push({ type: 'BEREAVEMENT', used: Number(leaveApp.totalDays || 0) });
-  }
 
   for (const d of reversals) {
     if (d.used <= 0) continue;
@@ -426,12 +430,15 @@ const reverseLeaveFromLedger = async (leaveApp) => {
 // ---------------------------------------------------------------------------
 
 const applyLeaveDeduction = async (leaveApp) => {
+  const normType = String(leaveApp?.leaveType || '').toUpperCase().replace(/[\s-]+/g, '_');
+  if (normType === 'COMP_OFF') return;
   const targetEmployeeId = leaveApp.employeeId;
   if (!targetEmployeeId) return;
 
   const clUsed = Number(leaveApp.clUsed || 0);
   const slUsed = Number(leaveApp.slUsed || 0);
   const plUsed = Number(leaveApp.plUsed || 0);
+  const blUsed = Number(leaveApp.blUsed || (leaveApp.leaveType === 'BEREAVEMENT' ? leaveApp.totalDays : 0));
   const negativePL = Number(leaveApp.negativePL || 0);
   const totalPlDebit = plUsed + negativePL;
 
@@ -453,14 +460,10 @@ const applyLeaveDeduction = async (leaveApp) => {
     updateObj.$inc['balances.privilege.balance'] = -totalPlDebit;
     totalUsed += totalPlDebit;
   }
-
-  if (leaveApp.leaveType === 'BEREAVEMENT') {
-    const blUsed = Number(leaveApp.totalDays || 0);
-    if (blUsed > 0) {
-      updateObj.$inc['balances.bereavement.used'] = blUsed;
-      updateObj.$inc['balances.bereavement.balance'] = -blUsed;
-      totalUsed += blUsed;
-    }
+  if (blUsed > 0) {
+    updateObj.$inc['balances.bereavement.used'] = blUsed;
+    updateObj.$inc['balances.bereavement.balance'] = -blUsed;
+    totalUsed += blUsed;
   }
 
   if (totalUsed > 0) {
@@ -470,12 +473,15 @@ const applyLeaveDeduction = async (leaveApp) => {
 };
 
 const reverseLeaveDeduction = async (leaveApp) => {
+  const normType = String(leaveApp?.leaveType || '').toUpperCase().replace(/[\s-]+/g, '_');
+  if (normType === 'COMP_OFF') return;
   const targetEmployeeId = leaveApp.employeeId;
   if (!targetEmployeeId) return;
 
   const clUsed = Number(leaveApp.clUsed || 0);
   const slUsed = Number(leaveApp.slUsed || 0);
   const plUsed = Number(leaveApp.plUsed || 0);
+  const blUsed = Number(leaveApp.blUsed || (leaveApp.leaveType === 'BEREAVEMENT' ? leaveApp.totalDays : 0));
   const negativePL = Number(leaveApp.negativePL || 0);
   const totalPlCredit = plUsed + negativePL;
 
@@ -497,14 +503,10 @@ const reverseLeaveDeduction = async (leaveApp) => {
     updateObj.$inc['balances.privilege.balance'] = totalPlCredit;
     totalRestored += totalPlCredit;
   }
-
-  if (leaveApp.leaveType === 'BEREAVEMENT') {
-    const blUsed = Number(leaveApp.totalDays || 0);
-    if (blUsed > 0) {
-      updateObj.$inc['balances.bereavement.used'] = -blUsed;
-      updateObj.$inc['balances.bereavement.balance'] = blUsed;
-      totalRestored += blUsed;
-    }
+  if (blUsed > 0) {
+    updateObj.$inc['balances.bereavement.used'] = -blUsed;
+    updateObj.$inc['balances.bereavement.balance'] = blUsed;
+    totalRestored += blUsed;
   }
 
   if (totalRestored > 0) {
@@ -726,17 +728,39 @@ const recordTransaction = async (data) => {
 
 const calculateLeaveSplit = (requestedDays, balances, leaveType = null) => {
   let rem = requestedDays;
-  const split = { clUsed: 0, slUsed: 0, plUsed: 0, negativePL: 0, lopDays: 0, remainingBalance: 0 };
+  const split = { clUsed: 0, slUsed: 0, plUsed: 0, blUsed: 0, negativePL: 0, lopDays: 0, remainingBalance: 0 };
+
+  const normType = String(leaveType || '').toUpperCase().replace(/[\s-]+/g, '_');
+
+  // Comp-Off does not deduct from any leave balances
+  if (normType === 'COMP_OFF') {
+    return split;
+  }
+
+  // If Bereavement Leave is requested, deduct solely from Bereavement Leave balance up to max 2 days
+  if (normType === 'BEREAVEMENT' || normType === 'BL') {
+    const bl = Math.max(0, balances.bereavement?.balance || 0);
+    const allowedBL = Math.min(2, bl);
+    if (rem > 0 && allowedBL > 0) {
+      split.blUsed = Math.min(rem, allowedBL);
+      rem -= split.blUsed;
+    }
+    // Do not automatically convert excess bereavement days to LOP
+    split.lopDays = 0;
+    split.negativePL = 0;
+    if (rem > 0 || requestedDays > 2) {
+      split.error = 'Bereavement Leave allows a maximum of 2 days. For additional days, please apply using Casual Leave (CL), Sick Leave (SL), or Privilege Leave (PL).';
+      split.exceededDays = rem > 0 ? rem : (requestedDays - 2);
+    }
+    split.remainingBalance = Math.max(0, bl - split.blUsed);
+    return split;
+  }
 
   const cl = Math.max(0, balances.casual?.balance || 0);
   const sl = Math.max(0, balances.sick?.balance || 0);
   const pl = Math.max(0, balances.privilege?.balance || 0);
 
-  // Strictly follow the deduction waterfall order: PL -> CL -> SL -> LOP
-  if (rem > 0 && pl > 0) {
-    split.plUsed = Math.min(rem, pl);
-    rem -= split.plUsed;
-  }
+  // Strictly follow the deduction waterfall order: CL -> SL -> PL -> LOP
   if (rem > 0 && cl > 0) {
     split.clUsed = Math.min(rem, cl);
     rem -= split.clUsed;
@@ -744,6 +768,10 @@ const calculateLeaveSplit = (requestedDays, balances, leaveType = null) => {
   if (rem > 0 && sl > 0) {
     split.slUsed = Math.min(rem, sl);
     rem -= split.slUsed;
+  }
+  if (rem > 0 && pl > 0) {
+    split.plUsed = Math.min(rem, pl);
+    rem -= split.plUsed;
   }
 
   // LOP for the remainder
@@ -770,7 +798,7 @@ const getEmployeeCurrentBalances = async (emp, targetId) => {
   const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
   const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
 
-  const [ledgers, prevLedgers, stored, approvals] = await Promise.all([
+  const [ledgers, prevLedgers, stored, approvals, policy] = await Promise.all([
     EmployeeLeaveLedger.find({
       employee_id: targetId,
       year: currentYear,
@@ -782,7 +810,8 @@ const getEmployeeCurrentBalances = async (emp, targetId) => {
       month: prevMonth
     }).lean(),
     LeaveBalance.findOne({ employeeId: targetId }).lean(),
-    LeaveApplication.find({ employeeId: targetId, status: 'Approved' }).lean()
+    LeaveApplication.find({ employeeId: targetId, status: 'Approved' }).lean(),
+    targetId ? EmployeeLeavePolicy.findOne({ employeeId: targetId }).lean() : Promise.resolve(null)
   ]);
 
   const systemCalc = calcBalanceForEmployee(empRecord, approvals);
@@ -806,38 +835,29 @@ const getEmployeeCurrentBalances = async (emp, targetId) => {
   const plLedger = getLedgerData('PL');
   const blLedger = getLedgerData('BEREAVEMENT');
 
-  const clAlloc = clLedger ? ((clLedger.opening_balance ?? 0) + (clLedger.allocated_leave ?? 0)) : (stored?.balances?.casual?.allocated ?? systemCalc.balances.casual.allocated ?? 0);
-  const clUsed = systemCalc.balances.casual.used ?? 0;
-  
-  const slAlloc = slLedger ? ((slLedger.opening_balance ?? 0) + (slLedger.allocated_leave ?? 0)) : (stored?.balances?.sick?.allocated ?? systemCalc.balances.sick.allocated ?? 0);
-  const slUsed = systemCalc.balances.sick.used ?? 0;
-
-  const plAlloc = plLedger ? ((plLedger.opening_balance ?? 0) + (plLedger.allocated_leave ?? 0)) : (stored?.balances?.privilege?.allocated ?? systemCalc.balances.privilege.allocated ?? 0);
-  const plUsed = systemCalc.balances.privilege.used ?? 0;
-
-  const blAlloc = blLedger ? ((blLedger.opening_balance ?? 0) + (blLedger.allocated_leave ?? 0)) : (stored?.balances?.bereavement?.allocated ?? systemCalc.balances.bereavement?.allocated ?? 0);
-  const blUsed = systemCalc.balances.bereavement?.used ?? 0;
+  const bereavementEnabled = policy ? !!policy.bereavement_leave_enabled : false;
+  const blAlloc = policy && bereavementEnabled ? (Number(policy.monthly_bereavement_allocation) || 0) : 0;
 
   return {
     casual: {
-      allocated: clAlloc,
-      used: clUsed,
-      balance: clAlloc - clUsed
+      allocated: clLedger ? ((clLedger.opening_balance ?? 0) + (clLedger.allocated_leave ?? 0)) : (stored?.balances?.casual?.allocated ?? systemCalc.balances.casual.allocated ?? 0),
+      used: clLedger ? (clLedger.used_leave ?? 0) : (stored?.balances?.casual?.used ?? systemCalc.balances.casual.used ?? 0),
+      balance: clLedger ? (clLedger.closing_balance ?? 0) : (stored?.balances?.casual?.balance ?? systemCalc.balances.casual.balance ?? 0)
     },
     sick: {
-      allocated: slAlloc,
-      used: slUsed,
-      balance: slAlloc - slUsed
+      allocated: slLedger ? ((slLedger.opening_balance ?? 0) + (slLedger.allocated_leave ?? 0)) : (stored?.balances?.sick?.allocated ?? systemCalc.balances.sick.allocated ?? 0),
+      used: slLedger ? (slLedger.used_leave ?? 0) : (stored?.balances?.sick?.used ?? systemCalc.balances.sick.used ?? 0),
+      balance: slLedger ? (slLedger.closing_balance ?? 0) : (stored?.balances?.sick?.balance ?? systemCalc.balances.sick.balance ?? 0)
     },
     privilege: {
-      allocated: plAlloc,
-      used: plUsed,
-      balance: plAlloc - plUsed
+      allocated: plLedger ? ((plLedger.opening_balance ?? 0) + (plLedger.allocated_leave ?? 0)) : (stored?.balances?.privilege?.allocated ?? systemCalc.balances.privilege.allocated ?? 0),
+      used: plLedger ? (plLedger.used_leave ?? 0) : (stored?.balances?.privilege?.used ?? systemCalc.balances.privilege.used ?? 0),
+      balance: plLedger ? (plLedger.closing_balance ?? 0) : (stored?.balances?.privilege?.balance ?? systemCalc.balances.privilege.balance ?? 0)
     },
     bereavement: {
       allocated: blAlloc,
-      used: blUsed,
-      balance: Math.max(0, blAlloc - blUsed)
+      used: blLedger ? (blLedger.used_leave ?? 0) : (stored?.balances?.bereavement?.used ?? systemCalc.balances.bereavement?.used ?? 0),
+      balance: !bereavementEnabled ? 0 : (blLedger && (blLedger.allocated_leave ?? 0) > 0 ? (blLedger.closing_balance ?? 0) : Math.max(0, blAlloc - (blLedger ? (blLedger.used_leave ?? 0) : (stored?.balances?.bereavement?.used ?? systemCalc.balances.bereavement?.used ?? 0))))
     }
   };
 };
@@ -848,17 +868,18 @@ const getPendingDeductions = async (employeeId, excludeLeaveId = null) => {
   const pending = await LeaveApplication.find(query).lean();
   const agg = { CL: 0, SL: 0, PL: 0, BEREAVEMENT: 0 };
   pending.forEach(l => {
-    const hasSplit = (l.clUsed || 0) > 0 || (l.slUsed || 0) > 0 || (l.plUsed || 0) > 0 || (l.negativePL || 0) > 0 || (l.lopDays || 0) > 0;
+    const hasSplit = (l.clUsed || 0) > 0 || (l.slUsed || 0) > 0 || (l.plUsed || 0) > 0 || (l.blUsed || 0) > 0 || (l.negativePL || 0) > 0 || (l.lopDays || 0) > 0;
     if (hasSplit) {
       agg.CL += Number(l.clUsed || 0);
       agg.SL += Number(l.slUsed || 0);
       agg.PL += Number(l.plUsed || 0) + Number(l.negativePL || 0);
+      agg.BEREAVEMENT += Number(l.blUsed || 0);
     } else {
       if (l.leaveType === 'CL') agg.CL += Number(l.totalDays || 0);
       else if (l.leaveType === 'SL') agg.SL += Number(l.totalDays || 0);
       else if (l.leaveType === 'PL') agg.PL += Number(l.totalDays || 0);
+      else if (l.leaveType === 'BEREAVEMENT' || l.leaveType === 'BL') agg.BEREAVEMENT += Number(l.totalDays || 0);
     }
-    if (l.leaveType === 'BEREAVEMENT') agg.BEREAVEMENT += Number(l.totalDays || 0);
   });
   return agg;
 };

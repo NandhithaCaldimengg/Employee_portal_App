@@ -20,7 +20,7 @@ api.interceptors.request.use(async (config) => {
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
-  } catch (error) {}
+  } catch (error) { }
   return config;
 });
 
@@ -32,7 +32,7 @@ api.interceptors.response.use(
         await AsyncStorage.removeItem('token');
         await AsyncStorage.removeItem('user');
         // Navigation to login should be handled by components
-      } catch (e) {}
+      } catch (e) { }
     }
     return Promise.reject(error);
   }
@@ -82,7 +82,7 @@ export const employeeAPI = {
   getMyProfile: () => api.get('/employees/me'),
   createEmployee: (data: any) => api.post('/employees', data),
   updateEmployee: (id: string, data: any) => api.put(`/employees/${id}`, data),
-  updateMyProfile: (data: any) => api.put('/employees/me', data),
+  updateMyProfile: (data: any, config?: any) => api.put('/employees/me', data, config),
   deleteEmployee: (id: string) => api.delete(`/employees/${id}`),
   getTimesheetEmployees: () => api.get('/employees/timesheet/employees'),
 };
@@ -258,7 +258,7 @@ export const performanceAPI = {
   getReviewerAppraisals: (params: any) => api.get('/performance/reviewer', { params }),
   updateReviewerAppraisal: (id: string, data: any) => api.put(`/performance/reviewer/${id}`, data),
   openReviewerAppraisal: (id: string) => api.post(`/performance/reviewer/${id}/open`),
-  reviewerSubmitToDirector: (ids: any) => api.post('/performance/reviewer/submit-director', { ids }), 
+  reviewerSubmitToDirector: (ids: any) => api.post('/performance/reviewer/submit-director', { ids }),
   getDirectorAppraisals: (params: any) => api.get('/performance/director', { params }),
   updateDirectorAppraisal: (id: string, data: any) => api.put(`/performance/director/${id}`, data),
   openDirectorAppraisal: (id: string) => api.post(`/performance/director/${id}/open`),
@@ -467,6 +467,31 @@ export const assetAPI = {
   createTicket: (data: any) => api.post('/assets/tickets', data),
   resolveTicket: (id: string, data: any) => api.put(`/assets/tickets/${id}/resolve`, data),
   createMaintenance: (data: any) => api.post('/assets/maintenance', data),
+};
+
+export const extensionAPI = {
+  getPublic: () => api.get('/extensions/public'),
+  getAll: () => api.get('/extensions'),
+  create: (data: any) => api.post('/extensions', data),
+  update: (id: string, data: any) => api.put(`/extensions/${id}`, data),
+  updateStatus: (id: string, status: string) => api.patch(`/extensions/${id}/status`, { status }),
+  delete: (id: string) => api.delete(`/extensions/${id}`)
+};
+
+export const documentTemplateAPI = {
+  getTemplates: () => api.get('/document-templates/templates'),
+  createTemplate: (data: any) => api.post('/document-templates/templates', data),
+  getDirectorProfile: () => api.get('/document-templates/director-profile'),
+  updateDirectorProfile: (data: any) => api.post('/document-templates/director-profile', data),
+  createDocument: (data: any) => api.post('/document-templates/documents', data),
+  updateDocument: (id: string, data: any) => api.put(`/document-templates/documents/${id}`, data),
+  submitDocument: (id: string) => api.post(`/document-templates/documents/${id}/submit`),
+  approveDocument: (id: string) => api.post(`/document-templates/documents/${id}/approve`),
+  rejectDocument: (id: string, data: any) => api.post(`/document-templates/documents/${id}/reject`, data),
+  logAction: (id: string, data: any) => api.post(`/document-templates/documents/${id}/log-action`, data),
+  getDocuments: (params?: any) => api.get('/document-templates/documents', { params }),
+  getDocumentById: (id: string) => api.get(`/document-templates/documents/${id}`),
+  archiveDocument: (id: string) => api.delete(`/document-templates/documents/${id}`)
 };
 
 export type Announcement = any;

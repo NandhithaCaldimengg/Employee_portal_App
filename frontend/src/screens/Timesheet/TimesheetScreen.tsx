@@ -376,7 +376,7 @@ const TimesheetScreen = () => {
 
   const getMissingShiftDays = (): string[] => {
     const missing: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       if (hasFullDayLeave(i) || hasAnyApprovedLeave(i)) continue;
       const shift = dailyShiftTypes?.[i] || shiftType || "";
       if (!shift || shift === "") {
@@ -931,20 +931,20 @@ const TimesheetScreen = () => {
           task: e.task || '',
           hours: Array.isArray(e.hours)
             ? (() => {
-                const arr = e.hours.map((h: any): number => {
-                  if (typeof h === 'string') {
-                    const parsed = parseFloat(h);
-                    return isNaN(parsed) ? 0 : parsed;
-                  }
-                  if (typeof h === 'number') {
-                    return isNaN(h) ? 0 : h;
-                  }
-                  const converted = Number(h);
-                  return isNaN(converted) ? 0 : converted;
-                });
-                while (arr.length < 7) arr.push(0);
-                return arr.slice(0, 7);
-              })()
+              const arr = e.hours.map((h: any): number => {
+                if (typeof h === 'string') {
+                  const parsed = parseFloat(h);
+                  return isNaN(parsed) ? 0 : parsed;
+                }
+                if (typeof h === 'number') {
+                  return isNaN(h) ? 0 : h;
+                }
+                const converted = Number(h);
+                return isNaN(converted) ? 0 : converted;
+              });
+              while (arr.length < 7) arr.push(0);
+              return arr.slice(0, 7);
+            })()
             : [0, 0, 0, 0, 0, 0, 0],
           type: e.type || (e.project === 'Leave' ? 'leave' : 'project'),
           shiftType: e.shiftType || '',
@@ -1750,8 +1750,51 @@ const TimesheetScreen = () => {
       <View style={{ width: 250, paddingVertical: 8, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', justifyContent: 'center', backgroundColor: '#E5E7EB' }}>
         <Text style={{ color: '#2C3E50', fontSize: 12, fontWeight: '700' }}>SHIFT TYPE</Text>
       </View>
-      <View style={{ width: 250, paddingVertical: 8, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', justifyContent: 'center', backgroundColor: '#E5E7EB' }}>
-        <Text style={{ color: '#2C3E50', fontSize: 12, fontWeight: '700' }}>SELECT SHIFT</Text>
+      <View style={{
+        width: 250,
+        paddingVertical: 2,
+        paddingHorizontal: 4,
+        borderRightWidth: 1,
+        borderRightColor: '#D1D5DB',
+        justifyContent: 'center',
+        backgroundColor: '#FFFFFF',
+      }}>
+        <View style={{
+          borderWidth: 1,
+          borderColor: '#D1D5DB',
+          borderRadius: 6,
+          backgroundColor: '#FFFFFF',
+          overflow: 'hidden',
+          height: 40,
+          justifyContent: 'center',
+        }}>
+          <Picker
+            selectedValue={shiftType}
+            onValueChange={(value: string) => {
+              setShiftType(value);
+              setDailyShiftTypes([value, value, value, value, value, value, value]);
+            }}
+            enabled={!isSubmitted}
+            style={{
+              color: '#2C3E50',
+              width: '100%',
+              backgroundColor: 'transparent',
+            }}
+            dropdownIconColor={COLORS.primary}
+            mode="dropdown"
+          >
+            <PickerItem label="Select Shift" value="" color="#7F8C8D" style={{ backgroundColor: '#FFFFFF' }} />
+            {shiftTypes.map((type: string) => (
+              <PickerItem
+                key={type}
+                label={type}
+                value={type}
+                color="#2C3E50"
+                style={{ backgroundColor: '#FFFFFF' }}
+              />
+            ))}
+          </Picker>
+        </View>
       </View>
 
       {days.map((day, index) => {
@@ -1777,24 +1820,25 @@ const TimesheetScreen = () => {
               <Picker
                 selectedValue={dailyShiftTypes[index] || ''}
                 onValueChange={(value: string) => {
+                  if (isHolidayDate) return;
                   const newShiftTypes = [...dailyShiftTypes];
                   newShiftTypes[index] = value;
                   setDailyShiftTypes(newShiftTypes);
                 }}
-                // enabled removed
+                enabled={!isSubmitted && !isHolidayDate}
                 style={{
                   width: '100%',
-                  color: '#2C3E50',
-                  marginLeft: 0,
+                  height: 40,
+                  color: dailyShiftTypes[index] ? '#2C3E50' : '#7F8C8D',
                   backgroundColor: 'transparent',
                 }}
                 dropdownIconColor={COLORS.primary}
                 mode="dropdown"
               >
-                <PickerItem label="-" value="" color="#7F8C8D" style={{ backgroundColor: '#FFFFFF' }} />
-                {shiftTypes.map((type) => {
-                  return <PickerItem key={type} label={type} value={type} color="#2C3E50" style={{ backgroundColor: '#FFFFFF' }} />;
-                })}
+                <PickerItem label="SFT" value="" color="#7F8C8D" />
+                <PickerItem label="First" value="First Shift" color="#2C3E50" />
+                <PickerItem label="Second" value="Second Shift" color="#2C3E50" />
+                <PickerItem label="General" value="General Shift" color="#2C3E50" />
               </Picker>
             </View>
             {selectedShift && (
@@ -1827,27 +1871,63 @@ const TimesheetScreen = () => {
       backgroundColor: '#262760',
     }}>
       <View style={{ width: 40, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB' }}>
-        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12, textAlign: 'center' }}>#</Text>
+        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12, textAlign: 'center' }}>S.no</Text>
       </View>
       <View style={{ width: 250, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB' }}>
-        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>PROJECT</Text>
+        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>Project Name</Text>
       </View>
       <View style={{ width: 250, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB' }}>
-        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>TASK</Text>
+        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>Task / Leave Type</Text>
       </View>
-      {days.map((day, index) => (
-        <View key={day} style={{ width: 70, paddingVertical: 8, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: isHoliday(weekDates[index]) ? '#059669' : '#262760' }}>
-          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>{day}</Text>
-          <Text style={{ color: '#FFFFFF', fontSize: 9, marginTop: 2 }}>
-            {weekDates[index].getDate()}/{weekDates[index].getMonth() + 1}
-          </Text>
-        </View>
-      ))}
-      <View style={{ width: 70, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center' }}>
-        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>TOTAL</Text>
+      {days.map((day, index) => {
+        const isHolidayDate = isHoliday(weekDates[index]);
+        return (
+          <View key={day} style={{ width: 100, paddingVertical: 6, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: isHolidayDate ? '#059669' : '#262760' }}>
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>{day}</Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 9, marginTop: 2 }}>
+              {weekDates[index].getDate()}/{weekDates[index].getMonth() + 1}
+            </Text>
+            <View style={{
+              borderWidth: 1,
+              borderColor: '#D1D5DB',
+              borderRadius: 6,
+              backgroundColor: '#FFFFFF',
+              width: 92,
+              minHeight: 40,
+              overflow: 'hidden',
+              marginTop: 6,
+            }}>
+              <Picker
+                selectedValue={dailyShiftTypes[index] || ''}
+                onValueChange={(value: string) => {
+                  if (isHolidayDate) return;
+                  const newShiftTypes = [...dailyShiftTypes];
+                  newShiftTypes[index] = value;
+                  setDailyShiftTypes(newShiftTypes);
+                }}
+                enabled={!isSubmitted && !isHolidayDate}
+                style={{
+                  width: '100%',
+                  color: dailyShiftTypes[index] ? '#2C3E50' : '#7F8C8D',
+                  backgroundColor: 'transparent',
+                }}
+                dropdownIconColor="#2C3E50"
+                mode="dropdown"
+              >
+                <PickerItem label="Select Shift" value="" color="#7F8C8D" style={{ fontSize: 10, backgroundColor: '#FFFFFF' }} />
+                <PickerItem label="1st" value="First Shift" color="#2C3E50" style={{ fontSize: 10, backgroundColor: '#FFFFFF' }} />
+                <PickerItem label="2nd" value="Second Shift" color="#2C3E50" style={{ fontSize: 10, backgroundColor: '#FFFFFF' }} />
+                <PickerItem label="Gen" value="General Shift" color="#2C3E50" style={{ fontSize: 10, backgroundColor: '#FFFFFF' }} />
+              </Picker>
+            </View>
+          </View>
+        );
+      })}
+      <View style={{ width: 80, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>Total</Text>
       </View>
-      <View style={{ width: 50, paddingVertical: 12, paddingHorizontal: 4, alignItems: 'center' }}>
-        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>ACT</Text>
+      <View style={{ width: 70, paddingVertical: 12, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>Action</Text>
       </View>
     </View>
   );
@@ -2006,7 +2086,7 @@ const TimesheetScreen = () => {
 
         return (
           <View key={dayIndex} style={{
-            width: 70,
+            width: 100,
             paddingVertical: 4,
             paddingHorizontal: 2,
             borderRightWidth: 1,
@@ -2034,7 +2114,7 @@ const TimesheetScreen = () => {
               }}
               editable={isEditable}
               style={{
-                width: 62,
+                width: 90,
                 height: 40,
                 borderWidth: 1,
                 borderColor: !shiftSelected || isDisabled ? '#E5E7EB' : '#2563EB',
@@ -2060,13 +2140,13 @@ const TimesheetScreen = () => {
         );
       })}
 
-      <View style={{ width: 70, paddingVertical: 8, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', justifyContent: 'center', alignItems: 'center' }}>
+      <View style={{ width: 80, paddingVertical: 8, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', justifyContent: 'center', alignItems: 'center' }}>
         <Text style={{ color: '#059669', fontWeight: '700', fontSize: 14 }}>
           {formatHoursHHMM(row.hours.reduce((sum: number, h: number) => sum + h, 0))}
         </Text>
       </View>
 
-      <View style={{ width: 50, paddingVertical: 8, paddingHorizontal: 4, justifyContent: 'center', alignItems: 'center' }}>
+      <View style={{ width: 70, paddingVertical: 8, paddingHorizontal: 4, justifyContent: 'center', alignItems: 'center' }}>
         <TouchableOpacity
           onPress={() => deleteRow(row.id)}
           disabled={timesheetRows.length <= 1 || isSubmitted || row.locked === true}
@@ -2091,15 +2171,12 @@ const TimesheetScreen = () => {
     <View style={{ borderWidth: 1, borderColor: '#D1D5DB', borderTopWidth: 0 }}>
       {/* On-Premises Time */}
       <View style={{ flexDirection: 'row', backgroundColor: '#E8F5E9', borderBottomWidth: 1, borderBottomColor: '#D1D5DB' }}>
-        <View style={{ width: 40, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }} />
-        <View style={{ width: 250, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }}>
-          <Text style={{ color: '#2C3E50', fontWeight: '600', fontSize: 12 }}>ON-PREMISES</Text>
-        </View>
-        <View style={{ width: 250, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }}>
-          <Text style={{ color: '#2C3E50', fontWeight: '600', fontSize: 12 }}>TIME</Text>
+        <View style={{ width: 40, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E8F5E9' }} />
+        <View style={{ width: 500, paddingVertical: 10, paddingHorizontal: 8, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E8F5E9', justifyContent: 'center' }}>
+          <Text style={{ color: '#2C3E50', fontWeight: '600', fontSize: 12 }}>On-Premises Time</Text>
         </View>
         {onPremisesTime.daily.map((hours: number, index: number) => (
-          <View key={index} style={{ width: 70, paddingVertical: 4, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#E8F5E9', justifyContent: 'center' }}>
+          <View key={index} style={{ width: 100, paddingVertical: 4, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#E8F5E9', justifyContent: 'center' }}>
             <TextInput
               value={cellInputs[`op_${index}`] ?? (hours === 0 ? '' : formatHoursHHMM(hours))}
               onChangeText={(val: string) => {
@@ -2130,60 +2207,54 @@ const TimesheetScreen = () => {
             />
           </View>
         ))}
-        <View style={{ width: 70, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#E8F5E9' }}>
+        <View style={{ width: 80, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#E8F5E9' }}>
           <Text style={{ color: '#059669', fontWeight: '600', fontSize: 13 }}>
             {formatHoursHHMM(onPremisesTime.weekly)}
           </Text>
         </View>
-        <View style={{ width: 50, paddingVertical: 10, paddingHorizontal: 4, backgroundColor: '#E8F5E9' }} />
+        <View style={{ width: 70, paddingVertical: 10, paddingHorizontal: 4, backgroundColor: '#E8F5E9' }} />
       </View>
 
       {/* Work Hours Total */}
       <View style={{ flexDirection: 'row', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#D1D5DB' }}>
-        <View style={{ width: 40, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }} />
-        <View style={{ width: 250, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }}>
-          <Text style={{ color: '#2C3E50', fontWeight: '600', fontSize: 12 }}>WORK HOURS</Text>
-        </View>
-        <View style={{ width: 250, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }}>
-          <Text style={{ color: '#2C3E50', fontWeight: '600', fontSize: 12 }}>TOTAL</Text>
+        <View style={{ width: 40, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#FFFFFF' }} />
+        <View style={{ width: 500, paddingVertical: 10, paddingHorizontal: 8, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#FFFFFF', justifyContent: 'center' }}>
+          <Text style={{ color: '#2C3E50', fontWeight: '600', fontSize: 12 }}>Work Hours Total</Text>
         </View>
         {totals.daily.map((total: number, index: number) => (
-          <View key={index} style={{ width: 70, paddingVertical: 10, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center' }}>
+          <View key={index} style={{ width: 100, paddingVertical: 10, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center' }}>
             <Text style={{ color: '#2C3E50', fontWeight: '500', fontSize: 13 }}>
               {formatHoursHHMM(total)}
             </Text>
           </View>
         ))}
-        <View style={{ width: 70, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center' }}>
+        <View style={{ width: 80, paddingVertical: 10, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center' }}>
           <Text style={{ color: '#059669', fontWeight: '600', fontSize: 13 }}>
             {formatHoursHHMM(totals.weekly)}
           </Text>
         </View>
-        <View style={{ width: 50, paddingVertical: 10, paddingHorizontal: 4 }} />
+        <View style={{ width: 70, paddingVertical: 10, paddingHorizontal: 4 }} />
       </View>
 
       {/* Total Hours (Work only - Break removed) */}
       <View style={{ flexDirection: 'row', backgroundColor: '#DBEAFE' }}>
-        <View style={{ width: 40, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }} />
-        <View style={{ width: 250, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }}>
-          <Text style={{ color: '#2C3E50', fontWeight: '700', fontSize: 13 }}>TOTAL</Text>
-        </View>
-        <View style={{ width: 250, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#E5E7EB' }}>
-          <Text style={{ color: '#2C3E50', fontWeight: '700', fontSize: 13 }}>HOURS</Text>
+        <View style={{ width: 40, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#DBEAFE' }} />
+        <View style={{ width: 500, paddingVertical: 12, paddingHorizontal: 8, borderRightWidth: 1, borderRightColor: '#D1D5DB', backgroundColor: '#DBEAFE', justifyContent: 'center' }}>
+          <Text style={{ color: '#2C3E50', fontWeight: '700', fontSize: 13 }}>Total Hours</Text>
         </View>
         {days.map((_, index) => (
-          <View key={index} style={{ width: 70, paddingVertical: 12, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#DBEAFE' }}>
+          <View key={index} style={{ width: 100, paddingVertical: 12, paddingHorizontal: 2, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#DBEAFE' }}>
             <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 14 }}>
               {getDailyTotalWithBreak(index)}
             </Text>
           </View>
         ))}
-        <View style={{ width: 70, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#DBEAFE' }}>
+        <View style={{ width: 80, paddingVertical: 12, paddingHorizontal: 4, borderRightWidth: 1, borderRightColor: '#D1D5DB', alignItems: 'center', backgroundColor: '#DBEAFE' }}>
           <Text style={{ color: '#2563EB', fontWeight: '700', fontSize: 14 }}>
             {getWeeklyTotalWithBreak()}
           </Text>
         </View>
-        <View style={{ width: 50, paddingVertical: 12, paddingHorizontal: 4, backgroundColor: '#DBEAFE' }} />
+        <View style={{ width: 70, paddingVertical: 12, paddingHorizontal: 4, backgroundColor: '#DBEAFE' }} />
       </View>
 
       {/* Attendance Records and Permission Count */}
@@ -2653,8 +2724,6 @@ const TimesheetScreen = () => {
               nestedScrollEnabled={true}
             >
               <View style={{ borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#FFFFFF', marginHorizontal: 12, marginVertical: 8 }}>
-                {/* Shift Row */}
-                {renderShiftRow()}
                 {/* Table Header */}
                 {renderTableHeader()}
                 {/* Data Rows */}

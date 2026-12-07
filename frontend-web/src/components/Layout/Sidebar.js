@@ -44,7 +44,8 @@ import {
   CalendarDaysIcon,
   StarIcon,
   ChatBubbleLeftRightIcon,
-  SparklesIcon
+  SparklesIcon,
+  PhoneIcon
 } from "@heroicons/react/24/outline";
 
 const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }) => {
@@ -58,9 +59,10 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
     if (!permissions.includes('holiday_allowance')) permissions.push('holiday_allowance');
     if (!permissions.includes('holiday_working_request')) permissions.push('holiday_working_request');
     if (!permissions.includes('induction_program')) permissions.push('induction_program');
-  } else if (['admin', 'hr', 'manager', 'director'].includes(role)) {
+  } else if (['admin', 'hr', 'manager', 'director', 'projectmanager'].includes(role)) {
     if (!permissions.includes('induction_program')) permissions.push('induction_program');
     if (!permissions.includes('induction_admin')) permissions.push('induction_admin');
+    if (!permissions.includes('document_templates')) permissions.push('document_templates');
   }
 
   const [openDropdown, setOpenDropdown] = useState(null);
@@ -88,6 +90,7 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
     "Leave Applications": DocumentDuplicateIcon,
     "Insurance": ShieldCheckIcon,
     "Policy Portal": DocumentIcon,
+    "Caldim Policies": DocumentIcon,
     "Induction Program": SparklesIcon,
     "Induction Admin": AcademicCapIcon,
     "Salary Slips": ReceiptPercentIcon,
@@ -121,7 +124,11 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
     "Unified Hub Calendar": CalendarDaysIcon,
     "Support Center": ChatBubbleLeftRightIcon,
     "Asset Management": BriefcaseIcon,
-    "Office Sync": CalendarDaysIcon
+    "Office Sync": CalendarDaysIcon,
+    "Office Contact Diary": PhoneIcon,
+    "Administration": AdjustmentsHorizontalIcon,
+    "Extension Master": Cog6ToothIcon,
+    "Document Templates": DocumentTextIcon
   };
 
   const getIconForMenu = (name) => iconMap[name] || HomeIcon;
@@ -252,12 +259,20 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
       showForRoles: ["admin", "hr", "manager", "projectmanager", "project_manager", "director", "finance"],
     },
     {
-      name: "Policy Portal",
+      name: "Caldim Policies",
       path: "/policies",
-      icon: getIconForMenu("Policy Portal"),
+      icon: getIconForMenu("Caldim Policies"),
       allowEmployeeRole: true,
       showForRoles: ["admin", "hr", "manager", "projectmanager", "project_manager", "director", "finance", "employees"],
       permission: "policy_portal"
+    },
+    {
+      name: "Document Templates",
+      path: "/document-templates",
+      icon: getIconForMenu("Document Templates"),
+      allowEmployeeRole: false,
+      showForRoles: ["admin", "hr", "director", "manager", "projectmanager", "project_manager", "gm", "general_manager", "generalmanager"],
+      permission: "document_templates"
     },
     {
       name: "Salary Slips",
@@ -282,7 +297,8 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
         { name: "Loan Summary", path: "/payroll/loan-summary", permission: "loan_summary", showForRoles: ["admin", "hr", "finance"] },
         { name: "Gratuity Summary", path: "/payroll/gratuity-summary", permission: "gratuity_summary", showForRoles: ["admin", "hr", "finance"] },
         { name: "Monthly Payroll", path: "/payroll/monthly", permission: "monthly_payroll", showForRoles: ["admin", "hr", "finance"], allowEmployeeRole: false },
-        { name: "Marriage Allowance", path: "/payroll/marriage-allowance", permission: "marriage_allowance", showForRoles: ["admin", "hr", "finance"] }
+        { name: "Marriage Allowance", path: "/payroll/marriage-allowance", permission: "marriage_allowance", showForRoles: ["admin", "hr", "finance"] },
+        { name: "Referral Bonus", path: "/payroll/referral-bonus", permission: "referral_bonus", showForRoles: ["admin", "hr", "finance"] }
       ],
     },
     {
@@ -301,7 +317,7 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
       permission: "support_group_access",
       children: [
         { name: "Raise Ticket", path: "/support/raise-ticket", allowEmployeeRole: true, permission: "raise_ticket_access" },
-        { name: "Support Dashboard", path: "/admin/support/dashboard", showForRoles: ["admin", "hr"], permission: "support_dashboard_access" },
+        { name: "Support Dashboard", path: "/admin/support/dashboard", showForRoles: ["admin", "hr", "it_admin"], permission: "support_dashboard_access" },
       ]
     },
     {
@@ -412,7 +428,16 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
       allowEmployeeRole: true,
       permission: "office_sync_access",
     },
+    {
+      name: "Office Contact Diary",
+      path: "/office-contact-diary",
+      icon: getIconForMenu("Office Contact Diary"),
+      allowEmployeeRole: true,
+      permission: "home",
+    }
   ];
+
+  const isITAdmin = role === "it_admin" || /IT Admin/i.test(user.designation || "");
 
   const getFilteredChildren = (children) => {
     if (!children) return [];
@@ -423,7 +448,9 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
         return false;
       }
       if (child.showForRoles && !child.showForRoles.includes(role)) {
-        if (role !== "admin" && role !== "director" && role !== "manager" && child.allowEmployeeRole !== true) return false;
+        if (isITAdmin && child.showForRoles.includes('it_admin')) {
+          // Allow IT Admin
+        } else if (role !== "admin" && role !== "director" && role !== "manager" && child.allowEmployeeRole !== true) return false;
       }
       if (role === "employees" && child.allowEmployeeRole === false) {
         return false;
@@ -437,7 +464,8 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
     const hasDirectPermission = !item.permission ||
       permissions.includes(item.permission) ||
       item.permission === 'home' ||
-      ((role === "admin" || role === "director" || role === "manager") && (item.permission === "user_access" || item.permission === "support_group_access"));
+      ((role === "admin" || role === "hr" || role === "director" || role === "manager" || role === "projectmanager") && 
+        (item.permission === "user_access" || item.permission === "support_group_access" || item.permission === "document_templates"));
 
     // 2. For dropdowns, check if any children are visible
     let visibleChildren = [];
@@ -452,7 +480,9 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
 
     // 4. Role-based visibility check (respect explicitly restricted roles)
     if (item.showForRoles && !item.showForRoles.includes(role)) {
-      if (role !== "admin" && role !== "director" && role !== "manager" && item.allowEmployeeRole !== true) return false;
+      if (isITAdmin && item.showForRoles.includes('it_admin')) {
+        // Allow IT Admin
+      } else if (role !== "admin" && role !== "director" && role !== "manager" && item.allowEmployeeRole !== true) return false;
     }
 
     // 5. Employee specific exclusion
@@ -491,6 +521,7 @@ const Sidebar = ({ isOpen, onClose, isDesktopOpen = true, toggleDesktopSidebar }
     "Employee Exit Form": <ArrowRightOnRectangleIcon className="mr-3 h-4 w-4 flex-shrink-0" />,
     "Exit Approval": <ApprovalIcon className="mr-3 h-4 w-4 flex-shrink-0" />,
     "Performance Pay": <CurrencyRupeeIcon className="mr-3 h-4 w-4 flex-shrink-0" />,
+    "Extension Master": <Cog6ToothIcon className="mr-3 h-4 w-4 flex-shrink-0" />,
     "default": <ClockIcon className="mr-3 h-4 w-4 flex-shrink-0" />
   };
 

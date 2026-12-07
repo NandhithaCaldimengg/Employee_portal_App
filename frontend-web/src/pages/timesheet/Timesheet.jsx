@@ -112,9 +112,8 @@ const Timesheet = () => {
 
   // ✅ Check if add leave button should be disabled
   const isAddLeaveDisabled = () => {
-    const hasPermission = timesheetRows.some(row => row.task === "Permission" && row.type !== "special");
-    // Allow up to 4 leave rows, but only 1 Permission row
-    return getLeaveRowCount() >= 4 || isSubmitted || isLeaveAutoDraft || hasPermission;
+    // Allow up to 4 leave rows, but disable if monthly permission limit (3) reached or sheet submitted
+    return getLeaveRowCount() >= 4 || isSubmitted || isLeaveAutoDraft || monthlyPermissionCount >= 3;
   };
 
   // ✅ Load existing week data from backend AND attendance data
@@ -192,7 +191,7 @@ const Timesheet = () => {
             projectCode: e.projectCode || "",
             task: e.task || "",
             hours: Array.isArray(e.hours) ? e.hours : [0, 0, 0, 0, 0, 0, 0],
-            type: e.type || (e.project === "Leave" ? "leave" : "project"),
+            type: e.type || (e.project === "Leave" || e.project === "Comp-Off Leave" ? "leave" : "project"),
             shiftType: e.shiftType || "",
             locked: e.locked || false,
             lockedDays: e.lockedDays || [false, false, false, false, false, false, false],
@@ -221,12 +220,33 @@ const Timesheet = () => {
             (sheet.status || "").toLowerCase() === "submitted" ||
             (sheet.status || "").toLowerCase() === "approved"
           );
-          const hasApprovedLeaveEntry = rows.some(r => (r.project || "") === "Leave" && (r.task || "").startsWith("Leave Approved"));
+          const hasApprovedLeaveEntry = rows.some(r => 
+            ((r.project || "") === "Leave" || (r.project || "") === "Comp-Off Leave") && 
+            ((r.task || "").startsWith("Leave Approved") || (r.task || "").startsWith("Comp-Off") || (r.task || "").includes("COMP_OFF") || (r.project || "") === "Comp-Off Leave")
+          );
           // Disable auto-draft lock so users can edit timesheet even with approved leave
           setIsLeaveAutoDraft(false);
         }
 
         // --- Process Attendance Data ---
+        const computeRecordDurationHours = (record) => {
+          if (!record) return 0;
+          if (typeof record.workDurationSeconds === "number" && record.workDurationSeconds > 0) {
+            return record.workDurationSeconds / 3600;
+          }
+          if (typeof record.hours === "number" && record.hours > 0) {
+            return record.hours;
+          }
+          if (record.punchIn && record.punchOut) {
+            const inDt = new Date(record.punchIn);
+            const outDt = new Date(record.punchOut);
+            if (outDt > inDt) {
+              return (outDt - inDt) / (1000 * 60 * 60);
+            }
+          }
+          return 0;
+        };
+
         let attendanceOnPremises = null;
         if (attendanceRes.status === "fulfilled" && attendanceRes.value) {
           const attRes = attendanceRes.value;
@@ -643,7 +663,7 @@ const Timesheet = () => {
   };
 
   const computeRecordDurationHours = (record) => {
-    const candidate = record.workDuration ?? record.workDurationSeconds ?? record.workDurationMs ?? record.workDurationMillis ?? record.duration ?? record.hours;
+    const candidate = record.workDurationSeconds ?? record.workDuration ?? record.workDurationMs ?? record.workDurationMillis ?? record.hours ?? record.duration;
     const direct = parseDurationHours(candidate);
     if (direct && direct > 0) return direct;
     if (Array.isArray(record.intervals)) return sumIntervalsToHours(record.intervals);
@@ -742,7 +762,7 @@ const Timesheet = () => {
         const key = `${a.projectName}|${a.projectCode}`;
         if (!seen.has(key)) {
           seen.add(key);
-          unique.push({ name: a.projectName, code: a.projectCode });
+          unique.push({ name: a.projectName, code: a.projectCode, projectCategory: a.projectCategory || 'Product' });
         }
       }
       setProjects(unique);
@@ -918,7 +938,7 @@ const Timesheet = () => {
       const lockedDays = [false, false, false, false, false, false, false];
       for (let i = 0; i < 7; i++) {
         const totalLeaveHours = prev.reduce((sum, row) => {
-          if (row.type === 'leave' && (row.task || '').startsWith('Leave Approved')) {
+          if (row.type === 'leave' && ((row.task || '').startsWith('Leave Approved') || (row.task || '').startsWith('Comp-Off') || (row.task || '').includes('COMP_OFF') || row.project === 'Comp-Off Leave')) {
             return sum + (Number(row.hours[i]) || 0);
           }
           return sum;
@@ -998,17 +1018,20 @@ const Timesheet = () => {
       return;
     }
 
-    // Block editing other entries on a day with Full Day Leave/Office Holiday/Leave Approved (Full Day)
+    // Block editing other entries on a day with Full Day Leave/Office Holiday/Leave Approved (Full Day)/Comp-Off
     const isFullDayMarked = timesheetRows.some(
       (r) =>
-        (r.task === "Full Day Leave" || r.task === "Office Holiday" || (r.task === "Leave Approved" && Number(r.hours?.[dayIndex] || 0) >= 9)) &&
+        (r.task === "Full Day Leave" || r.task === "Office Holiday" || (((r.task || "").startsWith("Leave Approved") || (r.task || "").startsWith("Comp-Off") || (r.task || "").includes("COMP_OFF") || r.project === "Comp-Off Leave") && Number(r.hours?.[dayIndex] || 0) >= 9)) &&
         (Number(r.hours?.[dayIndex] || 0) > 0)
     );
     if (
       isFullDayMarked &&
       row.task !== "Full Day Leave" &&
       row.task !== "Office Holiday" &&
-      row.task !== "Leave Approved"
+      row.task !== "Leave Approved" &&
+      !row.task?.startsWith("Leave Approved") &&
+      !row.task?.startsWith("Comp-Off") &&
+      row.project !== "Comp-Off Leave"
     ) {
       showError("Leave/Holiday applied on this day; other entries are blocked.");
       return;
@@ -1154,7 +1177,7 @@ const Timesheet = () => {
     // Check if there is approved leave (use current state + current row update if applicable)
     // Note: If we are editing the "Leave Approved" row itself, we should use numValue
     const hasApprovedLeave = timesheetRows.some(
-      (r) => (r.task || "").startsWith("Leave Approved") && (r.id === id ? numValue : Number(r.hours?.[dayIndex] || 0)) > 0
+      (r) => ((r.task || "").startsWith("Leave Approved") || (r.task || "").startsWith("Comp-Off") || (r.task || "").includes("COMP_OFF") || r.project === "Comp-Off Leave") && (r.id === id ? numValue : Number(r.hours?.[dayIndex] || 0)) > 0
     );
 
     // Break time is disabled/removed per requirement
@@ -1165,7 +1188,7 @@ const Timesheet = () => {
     // WE RELAX THIS CHECK if there is a Half Day Leave / Leave Approved (Partial), 
     // to allow entering project hours even if biometric data is missing/short.
     const hasPartialLeave = timesheetRows.some(
-      (r) => (r.task === "Half Day Leave" || ((r.task || "").startsWith("Leave Approved") && Number(r.hours?.[dayIndex] || 0) < 9)) &&
+      (r) => (r.task === "Half Day Leave" || (((r.task || "").startsWith("Leave Approved") || (r.task || "").startsWith("Comp-Off") || (r.task || "").includes("COMP_OFF") || r.project === "Comp-Off Leave") && Number(r.hours?.[dayIndex] || 0) < 9)) &&
         Number(r.hours?.[dayIndex] || 0) > 0
     );
 
@@ -1217,7 +1240,7 @@ const Timesheet = () => {
 
   const hasFullDayLeave = (dayIndex) => {
     return timesheetRows.some(row =>
-      (row.task === 'Full Day Leave' || row.task === 'Office Holiday' || ((row.task || "").startsWith('Leave Approved') && Number(row.hours[dayIndex] || 0) >= 9)) &&
+      (row.task === 'Full Day Leave' || row.task === 'Office Holiday' || (((row.task || "").startsWith('Leave Approved') || (row.task || "").startsWith('Comp-Off') || (row.task || "").includes('COMP_OFF') || row.project === 'Comp-Off Leave') && Number(row.hours[dayIndex] || 0) >= 9)) &&
       Number(row.hours[dayIndex] || 0) > 0
     );
   };
@@ -1228,11 +1251,11 @@ const Timesheet = () => {
     const nextRows = timesheetRows.map(r => ({ ...r, hours: [...r.hours] }));
     for (let d = 0; d < daysCount; d++) {
       const hasFull = nextRows.some(
-        (r) => (r.task === 'Full Day Leave' || r.task === 'Office Holiday' || ((r.task || "").startsWith('Leave Approved') && Number(r.hours?.[d] || 0) >= 9)) && (Number(r.hours?.[d] || 0) > 0)
+        (r) => (r.task === 'Full Day Leave' || r.task === 'Office Holiday' || (((r.task || "").startsWith('Leave Approved') || (r.task || "").startsWith('Comp-Off') || (r.task || "").includes('COMP_OFF') || r.project === 'Comp-Off Leave') && Number(r.hours?.[d] || 0) >= 9)) && (Number(r.hours?.[d] || 0) > 0)
       );
       if (!hasFull) continue;
       nextRows.forEach((r) => {
-        if (r.task === 'Full Day Leave' || r.task === 'Office Holiday' || (r.task || "").startsWith('Leave Approved')) return;
+        if (r.task === 'Full Day Leave' || r.task === 'Office Holiday' || (r.task || "").startsWith('Leave Approved') || (r.task || "").startsWith('Comp-Off') || (r.task || "").includes('COMP_OFF') || r.project === 'Comp-Off Leave') return;
         if ((r.hours?.[d] || 0) > 0) {
           r.hours[d] = 0;
           updated = true;
@@ -1721,7 +1744,7 @@ const Timesheet = () => {
 
   const hasAnyApprovedLeave = (dayIndex) => {
     return timesheetRows.some(
-      (row) => (row.task || "").startsWith("Leave Approved") && Number(row.hours?.[dayIndex] || 0) > 0
+      (row) => ((row.task || "").startsWith("Leave Approved") || (row.task || "").startsWith("Comp-Off") || (row.task || "").includes("COMP_OFF") || row.project === "Comp-Off Leave") && Number(row.hours?.[dayIndex] || 0) > 0
     );
   };
 
@@ -1968,19 +1991,80 @@ const Timesheet = () => {
 
   return (
     <div className="p-4 md:p-6 bg-gray-50 min-h-screen">
+      {/* Timesheet KPI Summary Dashboard */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        {/* Weekly Total Work Hours */}
+        <div className="bg-gradient-to-br from-indigo-900 via-[#1e1b4b] to-[#262760] p-5 rounded-2xl text-white shadow-xl shadow-indigo-950/20 border border-indigo-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+          <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-indigo-500/10 rounded-full blur-xl group-hover:bg-indigo-500/20 transition-all"></div>
+          <div className="flex justify-between items-center relative z-10">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-indigo-200/80">Weekly Work Hours</p>
+              <h3 className="text-3xl font-extrabold mt-1 text-white">{formatHoursHHMM(totals.weekly)}</h3>
+            </div>
+            <div className="p-3 bg-indigo-500/20 rounded-xl border border-indigo-400/30 text-indigo-300">
+              <Calendar size={24} />
+            </div>
+          </div>
+        </div>
+
+        {/* On-Premises Hours */}
+        <div className="bg-gradient-to-br from-emerald-900 via-[#064e3b] to-[#047857] p-5 rounded-2xl text-white shadow-xl shadow-emerald-950/20 border border-emerald-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+          <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-emerald-500/10 rounded-full blur-xl group-hover:bg-emerald-500/20 transition-all"></div>
+          <div className="flex justify-between items-center relative z-10">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-emerald-200/80">On-Premises Time</p>
+              <h3 className="text-3xl font-extrabold mt-1 text-white">{formatHoursHHMM(onPremisesTime.weekly)}</h3>
+            </div>
+            <div className="p-3 bg-emerald-500/20 rounded-xl border border-emerald-400/30 text-emerald-300 font-bold text-xs">
+              PUNCH
+            </div>
+          </div>
+        </div>
+
+        {/* Permissions Usage */}
+        <div className="bg-gradient-to-br from-amber-900 via-[#451a03] to-[#78350f] p-5 rounded-2xl text-white shadow-xl shadow-amber-950/20 border border-amber-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+          <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-amber-500/10 rounded-full blur-xl group-hover:bg-amber-500/20 transition-all"></div>
+          <div className="flex justify-between items-center relative z-10">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-amber-200/80">Permissions Used</p>
+              <h3 className="text-3xl font-extrabold mt-1 text-white">{monthlyPermissionCount}/3</h3>
+            </div>
+            <div className="p-3 bg-amber-500/20 rounded-xl border border-amber-400/30 text-amber-300 font-bold text-xs">
+              MONTHLY
+            </div>
+          </div>
+        </div>
+
+        {/* Timesheet Status */}
+        <div className="bg-gradient-to-br from-purple-900 via-[#3b0764] to-[#581c87] p-5 rounded-2xl text-white shadow-xl shadow-purple-950/20 border border-purple-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+          <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-purple-500/10 rounded-full blur-xl group-hover:bg-purple-500/20 transition-all"></div>
+          <div className="flex justify-between items-center relative z-10">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wider text-purple-200/80">Timesheet Status</p>
+              <h3 className="text-2xl font-extrabold mt-1 text-white uppercase tracking-wide">
+                {isSubmitted ? "Submitted" : hasUnsavedChanges ? "Draft (Unsaved)" : "Draft"}
+              </h3>
+            </div>
+            <div className="p-2.5 bg-purple-500/20 rounded-xl border border-purple-400/30 text-purple-300 font-bold text-xs">
+              {isSubmitted ? "LOCKED" : "EDITABLE"}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Week Navigation */}
-      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-6">
+      <div className="bg-white/90 backdrop-blur-md rounded-2xl shadow-xl shadow-indigo-950/5 border border-slate-200/80 p-4 mb-6">
         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 w-full md:w-auto">
-            <div className="flex items-center gap-2 justify-center w-full sm:w-auto">
+            <div className="flex items-center gap-3 justify-center w-full sm:w-auto bg-slate-100/80 p-1.5 rounded-xl border border-slate-200/60">
               <button
                 onClick={previousWeek}
-                className="p-1 hover:bg-gray-100 rounded transition-colors"
+                className="p-1.5 hover:bg-white rounded-lg transition-colors shadow-xs"
               >
-                <ChevronLeft className="w-5 h-5 text-gray-600" />
+                <ChevronLeft className="w-5 h-5 text-indigo-950" />
               </button>
 
-              <div className="text-lg font-semibold text-gray-800">
+              <div className="text-base font-extrabold text-indigo-950 px-2">
                 {currentWeek.toLocaleDateString("en-US", {
                   month: "long",
                   year: "numeric"
@@ -1990,15 +2074,15 @@ const Timesheet = () => {
               <button
                 onClick={nextWeek}
                 disabled={!canNavigateNextWeek()}
-                className={`p-1 rounded transition-colors ${!canNavigateNextWeek() ? "opacity-50 cursor-not-allowed" : "hover:bg-gray-100"}`}
+                className={`p-1.5 rounded-lg transition-colors ${!canNavigateNextWeek() ? "opacity-40 cursor-not-allowed" : "hover:bg-white shadow-xs"}`}
               >
-                <ChevronRight className="w-5 h-5 text-gray-600" />
+                <ChevronRight className="w-5 h-5 text-indigo-950" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-gray-600 font-medium">Week:</span>
-              <span className="text-sm text-gray-800 font-semibold">
+            <div className="flex items-center gap-2 bg-indigo-50/70 px-3 py-1.5 rounded-xl border border-indigo-100">
+              <span className="text-xs text-indigo-700 font-medium">Week Range:</span>
+              <span className="text-xs text-indigo-950 font-bold">
                 {formatWeekRange()}
               </span>
             </div>
@@ -2006,9 +2090,8 @@ const Timesheet = () => {
 
           <button
             onClick={goToCurrentWeek}
-            className="px-4 py-2 bg-[#262760] text-white rounded text-sm font-medium hover:bg-[#1e2050] transition-colors flex items-center justify-center gap-2 w-full md:w-auto"
+            className="px-5 py-2.5 bg-gradient-to-r from-[#262760] to-[#3a3c8c] text-white rounded-xl text-xs font-bold hover:shadow-lg hover:shadow-indigo-900/20 transition-all flex items-center justify-center gap-2 w-full md:w-auto"
           >
-
             <Calendar className="w-4 h-4" />
             CURRENT WEEK
           </button>
@@ -2017,7 +2100,7 @@ const Timesheet = () => {
 
       {/* Rejection Alert */}
       {rejectionReason && (
-        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-6 rounded-r-lg">
+        <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-6 rounded-r-2xl shadow-sm">
           <div className="flex">
             <div className="flex-shrink-0">
               <svg className="h-5 w-5 text-red-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
@@ -2038,19 +2121,20 @@ const Timesheet = () => {
         </div>
       )}
 
-      {/* Timesheet Table */}
-      <div className="bg-white rounded-lg border border-gray-200">
+      {/* Timesheet Table Container */}
+      <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-slate-200/80 shadow-xl shadow-indigo-950/5 overflow-hidden">
         {/* Header with action buttons */}
-        <div className="p-4 border-b border-gray-200 flex flex-col md:flex-row justify-between items-center gap-4">
-          <h2 className="text-xl font-semibold text-gray-800">
+        <div className="p-4 bg-slate-50/50 border-b border-slate-200 flex flex-col md:flex-row justify-between items-center gap-4">
+          <h2 className="text-lg font-bold text-indigo-950 tracking-tight flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
             Week Entry
           </h2>
 
-          <div className="flex flex-wrap justify-center gap-3 w-full md:w-auto">
+          <div className="flex flex-wrap justify-center gap-2.5 w-full md:w-auto">
             <button
               onClick={addProjectRow}
               disabled={isLeaveAutoDraft || isSubmitted}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2 ${isLeaveAutoDraft || isSubmitted ? "bg-gray-400 cursor-not-allowed text-white" : "bg-[#262760] hover:bg-[#1e2050] text-white"}`}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${isLeaveAutoDraft || isSubmitted ? "bg-slate-300 text-slate-500 cursor-not-allowed" : "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-600/20 hover:scale-[1.02]"}`}
               title={isSubmitted ? "Timesheet already submitted" : "Add Project Row"}
             >
               <Plus className="w-4 h-4" />
@@ -2060,11 +2144,11 @@ const Timesheet = () => {
             <button
               onClick={addLeaveRow}
               disabled={isAddLeaveDisabled()}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2 ${isAddLeaveDisabled()
-                ? "bg-gray-400 cursor-not-allowed"
-                : "bg-[#262760] hover:bg-[#1e2050] text-white"
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${isAddLeaveDisabled()
+                ? "bg-slate-300 text-slate-500 cursor-not-allowed"
+                : "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20 hover:scale-[1.02]"
                 }`}
-              title={isAddLeaveDisabled() ? "Cannot add leave row (Limit reached or Permission active)" : "Add Leave Row"}
+              title={isAddLeaveDisabled() ? "Cannot add leave row (Limit reached or Timesheet submitted)" : "Add Leave Row"}
             >
               <Plus className="w-4 h-4" />
               ADD PERMISSION
@@ -2089,7 +2173,7 @@ const Timesheet = () => {
                 setShowSpecialModal(true);
               }}
               disabled={isSubmitted}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2 ${isSubmitted ? "bg-gray-400 cursor-not-allowed text-white" : "bg-[#262760] hover:bg-[#1e2050] text-white"}`}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${isSubmitted ? "bg-slate-300 text-slate-500 cursor-not-allowed" : "bg-gradient-to-r from-purple-600 to-pink-600 text-white shadow-md shadow-purple-600/20 hover:scale-[1.02]"}`}
               title={isSubmitted ? "Timesheet already submitted" : "Request Special Permission"}
             >
               <Plus className="w-4 h-4" />
@@ -2100,9 +2184,9 @@ const Timesheet = () => {
             <button
               onClick={saveAsDraft}
               disabled={loading || !hasSomeData() || isSubmitted || isLeaveAutoDraft}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2 ${loading || !hasSomeData() || isSubmitted || isLeaveAutoDraft
-                ? "bg-gray-400 cursor-not-allowed"
-                : "bg-[#262760] hover:bg-[#1e2050] text-white"
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${loading || !hasSomeData() || isSubmitted || isLeaveAutoDraft
+                ? "bg-slate-300 text-slate-500 cursor-not-allowed"
+                : "bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-600/20 hover:scale-[1.02]"
                 }`}
             >
               <Save className="w-4 h-4" />
@@ -2170,15 +2254,25 @@ const Timesheet = () => {
             </thead>
 
             <tbody>
-              {timesheetRows.map((row, index) => (
-                <tr key={row.id} className="hover:bg-gray-50">
+              {timesheetRows.map((row, index) => {
+                const isCompOffRow = row.project === "Comp-Off Leave" || 
+                                     String(row.task || "").startsWith("Comp-Off") || 
+                                     String(row.task || "").toLowerCase().includes("comp-off") || 
+                                     String(row.task || "").includes("COMP_OFF");
+
+                return (
+                <tr key={row.id} className={isCompOffRow ? "bg-amber-50/60 hover:bg-amber-100/60 transition-colors border-l-4 border-l-amber-500" : "hover:bg-gray-50"}>
                   <td className="p-3 text-gray-900 text-center border border-gray-200">
                     {index + 1}
                   </td>
 
                   {/* Project Name Column */}
                   <td className="p-2 border border-gray-200">
-                    {row.type === "leave" ? (
+                    {isCompOffRow ? (
+                      <div className="w-full p-2 text-amber-950 bg-amber-200/80 border border-amber-300 rounded text-sm font-bold text-center shadow-xs">
+                        Comp-Off Leave
+                      </div>
+                    ) : row.type === "leave" ? (
                       <div className="w-full p-2 text-blue-800 rounded text-sm font-semibold text-center">
                         Leave
                       </div>
@@ -2198,17 +2292,31 @@ const Timesheet = () => {
                         disabled={isSubmitted || isLeaveAutoDraft || row.locked}
                       >
                         <option value="">Select Project</option>
-                        {projects.map((p) => (
-                          <option key={p.code || p.name} value={p.name}>
-                            {p.code ? `${p.name} (${p.code})` : p.name}
-                          </option>
-                        ))}
+                        {projects.map((p) => {
+                          const isNonProd = String(p.projectCategory || "").trim().toLowerCase() === "non-product";
+                          const label = p.code 
+                            ? `${p.name} (${p.code})${isNonProd ? " (Non Product)" : ""}`
+                            : `${p.name}${isNonProd ? " (Non Product)" : ""}`;
+                          return (
+                            <option key={p.code || p.name} value={p.name}>
+                              {label}
+                            </option>
+                          );
+                        })}
                       </select>
                     )}
                   </td>
 
                   <td className="p-2 border border-gray-200">
-                    {row.task === "Office Holiday" || row.task === "Permission" || row.type === "special" ? (
+                    {isCompOffRow ? (
+                      <div className="w-full p-2 text-amber-950 bg-amber-100/90 border border-amber-300 rounded text-sm font-bold text-center shadow-xs">
+                        {row.task === "Comp-Off Leave" ? "Comp-Off Leave" : (row.task || "Comp-Off Leave")}
+                      </div>
+                    ) : (row.task || "").startsWith("Leave Approved") ? (
+                      <div className="w-full p-2 text-blue-800 bg-blue-50 border border-blue-200 rounded text-sm font-semibold text-center">
+                        {row.task}
+                      </div>
+                    ) : row.task === "Office Holiday" || row.task === "Permission" || row.type === "special" ? (
                       <div className={`w-full p-2 ${row.task === "Office Holiday" ? "text-green-800" : row.type === "special" ? "text-purple-800 bg-purple-100" : "text-blue-800"} rounded text-sm font-semibold text-center`}>
                         {row.task}
                       </div>
@@ -2261,14 +2369,15 @@ const Timesheet = () => {
                               if (e.currentTarget) e.currentTarget.blur();
                             }
                             if (e.key === 'ArrowUp') {
-                              // Don't allow arrow keys for Leave Approved
+                              // Don't allow arrow keys for Leave Approved / Comp-Off
                               if (
                                 row.type !== "project" &&
                                 row.task !== "Permission" &&
                                 row.task !== "Full Day Leave" &&
                                 row.task !== "Office Holiday" &&
                                 row.task !== "Half Day Leave" &&
-                                !row.task.startsWith("Leave Approved")  // Added this condition
+                                !row.task?.startsWith("Leave Approved") &&
+                                !isCompOffRow
                               ) {
                                 const key = `${row.id}_${dayIndex}`;
                                 const baseStr = cellInputs[key] ?? formatHoursHHMM(hours || 0);
@@ -2284,14 +2393,15 @@ const Timesheet = () => {
                               }
                             }
                             if (e.key === 'ArrowDown') {
-                              // Don't allow arrow keys for Leave Approved
+                              // Don't allow arrow keys for Leave Approved / Comp-Off
                               if (
                                 row.type !== "project" &&
                                 row.task !== "Permission" &&
                                 row.task !== "Full Day Leave" &&
                                 row.task !== "Office Holiday" &&
                                 row.task !== "Half Day Leave" &&
-                                !row.task.startsWith("Leave Approved")  // Added this condition
+                                !row.task?.startsWith("Leave Approved") &&
+                                !isCompOffRow
                               ) {
                                 const key = `${row.id}_${dayIndex}`;
                                 const baseStr = cellInputs[key] ?? formatHoursHHMM(hours || 0);
@@ -2322,7 +2432,10 @@ const Timesheet = () => {
                               return next;
                             });
                           }}
-                          className={`w-20 p-2 ${row.type !== "project" ? "pr-6" : ""} border border-gray-300 rounded text-sm text-center focus:outline-none focus:ring-2 focus:ring-blue-500 ${(row.type === "project" ? (!row.project || !row.task) : (!row.task))
+                          className={`w-20 p-2 ${row.type !== "project" ? "pr-6" : ""} border border-gray-300 rounded text-sm text-center focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                            isCompOffRow && Number(hours) > 0
+                              ? "bg-amber-100 text-amber-950 font-bold border-amber-400"
+                              : (row.type === "project" ? (!row.project || !row.task) : (!row.task))
                             ? "bg-gray-100 cursor-not-allowed"
                             : (row.type === "project" && (dayIndex === 5 || dayIndex === 6))
                               ? "bg-gray-100 cursor-not-allowed"
@@ -2342,7 +2455,7 @@ const Timesheet = () => {
                             (row.lockedDays && row.lockedDays[dayIndex]) ||
                             (row.type === "project" ? (!row.project || !row.task) : (!row.task)) ||
                             (hasFullDayLeave(dayIndex) && row.task !== "Full Day Leave" && row.task !== "Office Holiday") ||
-                            (row.task === "Permission" && (!isPermissionAllowed(dayIndex, row.id) || (monthlyPermissionCount >= 6 && Number(hours) === 0))) ||
+                            (row.task === "Permission" && (!isPermissionAllowed(dayIndex, row.id) || (monthlyPermissionCount >= 3 && Number(hours) === 0))) ||
                             (!isShiftSelectedForDay(dayIndex))
                           }
                           title={
@@ -2371,7 +2484,7 @@ const Timesheet = () => {
                           row.task !== "Full Day Leave" &&
                           row.task !== "Office Holiday" &&
                           row.task !== "Half Day Leave" &&
-                          !row.task.startsWith("Leave Approved") && (  // Added this condition
+                          !row.task?.startsWith("Leave Approved") && !isCompOffRow && (  // Added this condition
                             <div className="absolute right-1 inset-y-1 flex flex-col justify-between">
                               <button
                                 onClick={() => {
@@ -2429,7 +2542,7 @@ const Timesheet = () => {
                     </td>
                   ))}
 
-                  <td className="p-3 font-semibold text-green-600 text-center border border-gray-200 w-24">
+                  <td className={`p-3 font-semibold text-center border border-gray-200 w-24 ${isCompOffRow ? "text-amber-950 bg-amber-100/70 font-bold" : "text-green-600"}`}>
                     {formatHoursHHMM(row.hours.reduce((sum, hours) => sum + hours, 0))}
                   </td>
 
@@ -2444,7 +2557,8 @@ const Timesheet = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+              );
+            })}
             </tbody>
 
             <tfoot className="bg-gray-50">
@@ -2544,10 +2658,10 @@ const Timesheet = () => {
           <button
             onClick={submitTimesheet}
             disabled={!allDaysSatisfied || loading || isSubmitted || isLeaveAutoDraft || mySpecials.some(s => s.status === 'PENDING')}
-            className={`px-6 py-3 rounded font-medium transition-colors flex items-center justify-center gap-2 w-full md:w-auto ${(!allDaysSatisfied || loading || isSubmitted || isLeaveAutoDraft)
+            className={`px-7 py-3 rounded-xl font-bold text-xs tracking-wider transition-all flex items-center justify-center gap-2 w-full md:w-auto ${(!allDaysSatisfied || loading || isSubmitted || isLeaveAutoDraft)
               || mySpecials.some(s => s.status === 'PENDING')
-              ? "bg-gray-400 cursor-not-allowed"
-              : "bg-[#262760] hover:bg-[#1e2050] text-white"
+              ? "bg-slate-300 text-slate-500 cursor-not-allowed"
+              : "bg-gradient-to-r from-indigo-700 via-indigo-800 to-purple-800 text-white shadow-lg shadow-indigo-900/30 hover:scale-[1.02]"
               }`}
           >
 

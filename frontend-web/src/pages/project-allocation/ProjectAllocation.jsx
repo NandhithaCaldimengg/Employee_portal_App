@@ -1,15 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Edit, Trash2, Eye, Building2, Users, Target, Filter, X, ChevronDown } from 'lucide-react';
+import { Edit, Trash2, Eye, Building2, Users, Target, Filter, X, ChevronDown, History } from 'lucide-react';
 import { employeeAPI, projectAPI, allocationAPI } from '../../services/api';
 import Modal from '../../components/Modals/Modal';
 
 const ProjectAllocation = () => {
   const user = JSON.parse(sessionStorage.getItem('user') || '{}');
   const roleStr = String(user.role || '').toLowerCase();
-  const isProjectManager = ['projectmanager', 'project_manager', 'admin', 'hr', 'director', 'manager'].includes(roleStr);
+  const designationStr = String(user.designation || user.role || '').toLowerCase();
+  const isProjectManager = [
+    'projectmanager', 'project_manager', 'project manager',
+    'teamlead', 'team_lead', 'team lead', 'lead',
+    'projectlead', 'project_lead', 'project lead',
+    'sr team lead', 'senior team lead',
+    'admin', 'hr', 'director', 'manager'
+  ].some(r => roleStr.includes(r) || designationStr.includes(r));
   const canEdit = isProjectManager;
   const [deleteProjectModal, setDeleteProjectModal] = useState({ isOpen: false, projectId: null, projectName: '' });
   const [deleteAllocationModal, setDeleteAllocationModal] = useState({ isOpen: false, allocationId: null });
+  const [projectAuditModal, setProjectAuditModal] = useState({ isOpen: false, project: null, logs: [] });
   const [successModal, setSuccessModal] = useState({ isOpen: false, message: '' });
   const [messageModal, setMessageModal] = useState({ isOpen: false, title: '', message: '' });
 
@@ -17,14 +25,32 @@ const ProjectAllocation = () => {
   const [activeTab, setActiveTab] = useState(isProjectManager ? 'projects' : 'myAllocations');
   const [selectedLocation, setSelectedLocation] = useState('All');
   const [branches] = useState(['Hosur', 'Chennai', 'Outside Det.']);
-  const [divisions] = useState(['SDS', 'TEKLA', 'DAS(Software)', 'DDS(Manufacturing)', 'Mechanical', 'Electrical', 'HR/Admin', 'Engineering Services']);
+  const [divisions] = useState(['SDS', 'TEKLA', 'DAS(Software)', 'Electrical', 'HR/Admin']);
   const [roles] = useState(['Modeler', 'Editor', 'Backdrafting', 'Checker', 'Estimator', 'Documentation', 'Project Lead']);
   const [statuses] = useState(['Active', 'Completed']);
+  const [projectCategories] = useState(['Product', 'Non-Product']);
+
+  const NON_PRODUCT_ACTIVITIES = [
+    'Website Development',
+    'Application Development',
+    'Knowledge Sharing',
+    'Employee Training',
+    'Internal Meeting',
+    'Research & Development (R&D)',
+    'Documentation',
+    'Process Improvement',
+    'Software Testing',
+    'Support Activities',
+    'Leave Reserve',
+    'Bench Work',
+    'Internal Support'
+  ];
 
   // Initialize data from MongoDB via API calls
   const [projects, setProjects] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [allocations, setAllocations] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filter states
@@ -32,6 +58,7 @@ const ProjectAllocation = () => {
   const [projectFilters, setProjectFilters] = useState({
     projectCode: [],
     projectName: [],
+    projectCategory: [],
     division: [],
     location: [],
     status: []
@@ -39,7 +66,9 @@ const ProjectAllocation = () => {
   const [allocationFilters, setAllocationFilters] = useState({
     projectCode: [],
     projectName: [],
+    projectCategory: [],
     employeeId: [],
+    employeeName: [],
     division: [],
     location: [],
     status: []
@@ -49,6 +78,7 @@ const ProjectAllocation = () => {
   const [projectDropdowns, setProjectDropdowns] = useState({
     projectCode: false,
     projectName: false,
+    projectCategory: false,
     division: false,
     location: false,
     status: false
@@ -56,34 +86,39 @@ const ProjectAllocation = () => {
   const [allocationDropdowns, setAllocationDropdowns] = useState({
     projectCode: false,
     projectName: false,
+    projectCategory: false,
     employeeId: false,
+    employeeName: false,
     division: false,
     location: false,
     status: false
   });
 
+  const refreshData = async () => {
+    try {
+      setLoading(true);
+      const [projRes, allocRes, empRes, auditRes] = await Promise.all([
+        projectAPI.getAllProjects(),
+        allocationAPI.getAllAllocations(),
+        employeeAPI.getAllEmployees(),
+        projectAPI.getAuditLogs().catch(() => ({ data: [] }))
+      ]);
+      setProjects(Array.isArray(projRes.data) ? projRes.data : []);
+      setAllocations(Array.isArray(allocRes.data) ? allocRes.data : []);
+      const allEmployees = Array.isArray(empRes.data) ? empRes.data : [];
+      // Filter for active employees only for new allocations
+      setEmployees(allEmployees.filter(emp => String(emp.status || '').toLowerCase() === 'active'));
+      setAuditLogs(Array.isArray(auditRes.data) ? auditRes.data : []);
+    } catch (e) {
+      console.error('Failed to load data from MongoDB:', e);
+      alert('Failed to load data from database. Please refresh the page or contact support.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        setLoading(true);
-        const [projRes, allocRes, empRes] = await Promise.all([
-          projectAPI.getAllProjects(),
-          allocationAPI.getAllAllocations(),
-          employeeAPI.getAllEmployees(),
-        ]);
-        setProjects(Array.isArray(projRes.data) ? projRes.data : []);
-        setAllocations(Array.isArray(allocRes.data) ? allocRes.data : []);
-        const allEmployees = Array.isArray(empRes.data) ? empRes.data : [];
-        // Filter for active employees only for new allocations
-        setEmployees(allEmployees.filter(emp => emp.status === 'Active'));
-      } catch (e) {
-        console.error('Failed to load data from MongoDB:', e);
-        alert('Failed to load data from database. Please refresh the page or contact support.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadData();
+    refreshData();
   }, []);
 
   // Modal states
@@ -96,6 +131,7 @@ const ProjectAllocation = () => {
 
   const [projectForm, setProjectForm] = useState({
     name: '',
+    projectCategory: 'Product',
     division: '',
     branch: '',
     startDate: '',
@@ -106,28 +142,40 @@ const ProjectAllocation = () => {
   const [allocationForm, setAllocationForm] = useState({
     projectId: '',
     projectName: '',
+    projectCategory: 'All',
+    division: 'All',
     employeeName: '',
     employeeId: '',
     employeeIds: []
   });
 
-  // Filter handlers
+  // Filter handlers with case-insensitive toggle logic
   const handleProjectFilterChange = (field, value) => {
-    setProjectFilters(prev => ({
-      ...prev,
-      [field]: prev[field].includes(value)
-        ? prev[field].filter(item => item !== value)
-        : [...prev[field], value]
-    }));
+    setProjectFilters(prev => {
+      const currentList = prev[field] || [];
+      const normValue = String(value).trim().toLowerCase();
+      const exists = currentList.some(v => String(v).trim().toLowerCase() === normValue);
+      return {
+        ...prev,
+        [field]: exists
+          ? currentList.filter(item => String(item).trim().toLowerCase() !== normValue)
+          : [...currentList, value]
+      };
+    });
   };
 
   const handleAllocationFilterChange = (field, value) => {
-    setAllocationFilters(prev => ({
-      ...prev,
-      [field]: prev[field].includes(value)
-        ? prev[field].filter(item => item !== value)
-        : [...prev[field], value]
-    }));
+    setAllocationFilters(prev => {
+      const currentList = prev[field] || [];
+      const normValue = String(value).trim().toLowerCase();
+      const exists = currentList.some(v => String(v).trim().toLowerCase() === normValue);
+      return {
+        ...prev,
+        [field]: exists
+          ? currentList.filter(item => String(item).trim().toLowerCase() !== normValue)
+          : [...currentList, value]
+      };
+    });
   };
 
   const selectAllProjectFilters = (field, options) => {
@@ -162,6 +210,7 @@ const ProjectAllocation = () => {
     setProjectFilters({
       projectCode: [],
       projectName: [],
+      projectCategory: [],
       division: [],
       location: [],
       status: []
@@ -172,7 +221,9 @@ const ProjectAllocation = () => {
     setAllocationFilters({
       projectCode: [],
       projectName: [],
+      projectCategory: [],
       employeeId: [],
+      employeeName: [],
       division: [],
       location: [],
       status: []
@@ -182,21 +233,40 @@ const ProjectAllocation = () => {
   const clearAllFilters = () => {
     clearProjectFilters();
     clearAllocationFilters();
+    setSelectedLocation('All');
   };
 
-  // Dropdown handlers
+  // Dropdown handlers (opening one automatically closes others)
   const toggleProjectDropdown = (field) => {
-    setProjectDropdowns(prev => ({
-      ...prev,
-      [field]: !prev[field]
-    }));
+    setProjectDropdowns(prev => {
+      const next = {
+        projectCode: false,
+        projectName: false,
+        projectCategory: false,
+        division: false,
+        location: false,
+        status: false
+      };
+      next[field] = !prev[field];
+      return next;
+    });
   };
 
   const toggleAllocationDropdown = (field) => {
-    setAllocationDropdowns(prev => ({
-      ...prev,
-      [field]: !prev[field]
-    }));
+    setAllocationDropdowns(prev => {
+      const next = {
+        projectCode: false,
+        projectName: false,
+        projectCategory: false,
+        employeeId: false,
+        employeeName: false,
+        division: false,
+        location: false,
+        status: false
+      };
+      next[field] = !prev[field];
+      return next;
+    });
   };
 
   // Close all dropdowns
@@ -204,6 +274,7 @@ const ProjectAllocation = () => {
     setProjectDropdowns({
       projectCode: false,
       projectName: false,
+      projectCategory: false,
       division: false,
       location: false,
       status: false
@@ -211,80 +282,170 @@ const ProjectAllocation = () => {
     setAllocationDropdowns({
       projectCode: false,
       projectName: false,
+      projectCategory: false,
       employeeId: false,
+      employeeName: false,
       division: false,
       location: false,
       status: false
     });
   };
 
-  // Get unique values for filter options
-  const getUniqueProjectCodes = (divisionFilters = []) => {
-    let filteredProjects = projects;
+  // Get unique values for filter options (Case-insensitive & trimmed)
+  const getUniqueProjectCodes = (divisionFilters = [], source = 'projects') => {
+    const list = source === 'allocations' ? allocations : projects;
+    let filtered = list;
 
     if (divisionFilters && divisionFilters.length > 0) {
-      filteredProjects = filteredProjects.filter(p => divisionFilters.includes(p.division));
+      const normDivs = divisionFilters.map(d => String(d).trim().toLowerCase());
+      filtered = filtered.filter(item => {
+        const div = String(item.division || item.projectDivision || '').trim().toLowerCase();
+        return normDivs.includes(div);
+      });
     }
-    return [...new Set(filteredProjects.map(p => p.code))].filter(Boolean);
+
+    const codes = filtered.map(item => String(item.code || item.projectCode || '').trim()).filter(Boolean);
+    return [...new Set(codes)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
   };
 
-  const getUniqueProjectNames = (divisionFilters = []) => {
-    let filteredProjects = projects;
+  const getUniqueProjectNames = (divisionFilters = [], source = 'projects') => {
+    const list = source === 'allocations' ? allocations : projects;
+    let filtered = list;
 
     if (divisionFilters && divisionFilters.length > 0) {
-      filteredProjects = filteredProjects.filter(p => divisionFilters.includes(p.division));
+      const normDivs = divisionFilters.map(d => String(d).trim().toLowerCase());
+      filtered = filtered.filter(item => {
+        const div = String(item.division || item.projectDivision || '').trim().toLowerCase();
+        return normDivs.includes(div);
+      });
     }
 
-    return [...new Set(filteredProjects.map(p => p.name))]
-      .filter(Boolean)
-      .sort((a, b) => String(a).localeCompare(String(b), undefined, { sensitivity: 'base' }));
+    const names = filtered.map(item => String(item.name || item.projectName || '').trim()).filter(Boolean);
+    return [...new Set(names)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   };
 
   const getUniqueEmployeeIds = (divisionFilters = []) => {
     let filteredAllocations = allocations;
+    let filteredEmployees = employees;
 
     if (divisionFilters && divisionFilters.length > 0) {
-      filteredAllocations = filteredAllocations.filter(a => divisionFilters.includes(a.projectDivision || a.division));
+      const normDivs = divisionFilters.map(d => String(d).trim().toLowerCase());
+      filteredAllocations = filteredAllocations.filter(a => {
+        const div = String(a.projectDivision || a.division || '').trim().toLowerCase();
+        return normDivs.some(nd => nd === div || div.includes(nd) || nd.includes(div));
+      });
+      filteredEmployees = filteredEmployees.filter(emp => {
+        const empDiv = String(emp.division || emp.department || '').trim().toLowerCase();
+        return normDivs.some(nd => nd === empDiv || empDiv.includes(nd) || nd.includes(empDiv));
+      });
     }
-    return [...new Set(filteredAllocations.map(a => a.employeeCode))]
-      .filter(Boolean)
-      .sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' }));
+
+    const empMap = new Map(employees.map(e => [String(e._id || e.id), e.employeeId]));
+
+    const codesFromMaster = filteredEmployees.map(e => String(e.employeeId || '').trim()).filter(Boolean);
+    const codesFromAllocations = filteredAllocations.map(a => {
+      let code = a.employeeCode;
+      if (!code && a.employeeId) {
+        code = empMap.get(String(a.employeeId));
+      }
+      return String(code || a.employeeName || '').trim();
+    }).filter(Boolean);
+
+    const codes = Array.from(new Set([...codesFromMaster, ...codesFromAllocations]));
+    return codes.sort((a, b) => compareEmployeeCodes(a, b));
   };
 
-  // Filter functions
-  const filterProjects = (projects) => {
-    return projects.filter(project => {
-      const matchesCode = projectFilters.projectCode.length === 0 ||
-        projectFilters.projectCode.includes(project.code);
-      const matchesName = projectFilters.projectName.length === 0 ||
-        projectFilters.projectName.includes(project.name);
-      const matchesDivision = projectFilters.division.length === 0 ||
-        projectFilters.division.includes(project.division);
-      const matchesLocation = projectFilters.location.length === 0 ||
-        projectFilters.location.includes(project.branch);
-      const matchesStatus = projectFilters.status.length === 0 ||
-        projectFilters.status.includes(project.status);
+  const getUniqueEmployeeNames = (divisionFilters = []) => {
+    let filteredAllocations = allocations;
+    let filteredEmployees = employees;
 
-      return matchesCode && matchesName && matchesDivision && matchesLocation && matchesStatus;
+    if (divisionFilters && divisionFilters.length > 0) {
+      const normDivs = divisionFilters.map(d => String(d).trim().toLowerCase());
+      filteredAllocations = filteredAllocations.filter(a => {
+        const div = String(a.projectDivision || a.division || '').trim().toLowerCase();
+        return normDivs.some(nd => nd === div || div.includes(nd) || nd.includes(div));
+      });
+      filteredEmployees = filteredEmployees.filter(emp => {
+        const empDiv = String(emp.division || emp.department || '').trim().toLowerCase();
+        return normDivs.some(nd => nd === empDiv || empDiv.includes(nd) || nd.includes(empDiv));
+      });
+    }
+
+    const empNamesFromMaster = filteredEmployees.map(e => String(e.name || '').trim()).filter(Boolean);
+    const empNamesFromAllocations = filteredAllocations.map(a => String(a.employeeName || '').trim()).filter(Boolean);
+
+    const names = Array.from(new Set([...empNamesFromMaster, ...empNamesFromAllocations]));
+    return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  };
+
+  // Filter functions (Case-insensitive & trimmed)
+  const filterProjects = (projectsList) => {
+    return projectsList.filter(project => {
+      const pCode = String(project.code || '').trim().toLowerCase();
+      const pName = String(project.name || '').trim().toLowerCase();
+      const pCat = String(project.projectCategory || 'Product').trim().toLowerCase();
+      const pDiv = String(project.division || '').trim().toLowerCase();
+      const pBranch = String(project.branch || '').trim().toLowerCase();
+      const pStatus = String(project.status || '').trim().toLowerCase();
+
+      const matchesCode = projectFilters.projectCode.length === 0 ||
+        projectFilters.projectCode.some(c => String(c).trim().toLowerCase() === pCode);
+      const matchesName = projectFilters.projectName.length === 0 ||
+        projectFilters.projectName.some(n => String(n).trim().toLowerCase() === pName);
+      const matchesCategory = !projectFilters.projectCategory || projectFilters.projectCategory.length === 0 ||
+        projectFilters.projectCategory.some(cat => String(cat).trim().toLowerCase() === pCat);
+      const matchesDivision = projectFilters.division.length === 0 ||
+        projectFilters.division.some(d => String(d).trim().toLowerCase() === pDiv);
+      const matchesLocation = projectFilters.location.length === 0 ||
+        projectFilters.location.some(l => String(l).trim().toLowerCase() === pBranch);
+      const matchesStatus = projectFilters.status.length === 0 ||
+        projectFilters.status.some(s => String(s).trim().toLowerCase() === pStatus);
+
+      return matchesCode && matchesName && matchesCategory && matchesDivision && matchesLocation && matchesStatus;
     });
   };
 
-  const filterAllocations = (allocations) => {
-    return allocations.filter(allocation => {
-      const matchesCode = allocationFilters.projectCode.length === 0 ||
-        allocationFilters.projectCode.includes(allocation.projectCode);
-      const matchesName = allocationFilters.projectName.length === 0 ||
-        allocationFilters.projectName.includes(allocation.projectName);
-      const matchesEmployeeId = allocationFilters.employeeId.length === 0 ||
-        allocationFilters.employeeId.includes(allocation.employeeCode);
-      const matchesDivision = allocationFilters.division.length === 0 ||
-        allocationFilters.division.includes(allocation.projectDivision || allocation.division);
-      const matchesLocation = allocationFilters.location.length === 0 ||
-        allocationFilters.location.includes(allocation.branch);
-      const matchesStatus = allocationFilters.status.length === 0 ||
-        allocationFilters.status.includes(allocation.status);
+  const filterAllocations = (allocationsList) => {
+    const empCodeMap = new Map(employees.map(e => [String(e._id || e.id), String(e.employeeId || '').trim().toLowerCase()]));
 
-      return matchesCode && matchesName && matchesEmployeeId && matchesDivision && matchesLocation && matchesStatus;
+    return allocationsList.filter(allocation => {
+      const aCode = String(allocation.projectCode || '').trim().toLowerCase();
+      const aName = String(allocation.projectName || '').trim().toLowerCase();
+      const aCat = String(allocation.projectCategory || 'Product').trim().toLowerCase();
+
+      let aEmpCode = String(allocation.employeeCode || '').trim().toLowerCase();
+      if (!aEmpCode && allocation.employeeId) {
+        aEmpCode = empCodeMap.get(String(allocation.employeeId)) || '';
+      }
+      const aEmpName = String(allocation.employeeName || '').trim().toLowerCase();
+      const aDiv = String(allocation.projectDivision || allocation.division || '').trim().toLowerCase();
+      const aBranch = String(allocation.branch || '').trim().toLowerCase();
+      const aStatus = String(allocation.status || '').trim().toLowerCase();
+
+      const matchesCode = allocationFilters.projectCode.length === 0 ||
+        allocationFilters.projectCode.some(c => String(c).trim().toLowerCase() === aCode);
+      const matchesName = allocationFilters.projectName.length === 0 ||
+        allocationFilters.projectName.some(n => String(n).trim().toLowerCase() === aName);
+      const matchesCategory = !allocationFilters.projectCategory || allocationFilters.projectCategory.length === 0 ||
+        allocationFilters.projectCategory.some(cat => String(cat).trim().toLowerCase() === aCat);
+      const matchesEmployeeId = allocationFilters.employeeId.length === 0 ||
+        allocationFilters.employeeId.some(e => {
+          const norm = String(e).trim().toLowerCase();
+          return norm === aEmpCode || norm === aEmpName || (allocation.employeeId && norm === String(allocation.employeeId).trim().toLowerCase());
+        });
+      const matchesEmployeeName = !allocationFilters.employeeName || allocationFilters.employeeName.length === 0 ||
+        allocationFilters.employeeName.some(eName => {
+          const norm = String(eName).trim().toLowerCase();
+          return norm === aEmpName || (aEmpCode && norm === aEmpCode);
+        });
+      const matchesDivision = allocationFilters.division.length === 0 ||
+        allocationFilters.division.some(d => String(d).trim().toLowerCase() === aDiv);
+      const matchesLocation = allocationFilters.location.length === 0 ||
+        allocationFilters.location.some(l => String(l).trim().toLowerCase() === aBranch);
+      const matchesStatus = allocationFilters.status.length === 0 ||
+        allocationFilters.status.some(s => String(s).trim().toLowerCase() === aStatus);
+
+      return matchesCode && matchesName && matchesCategory && matchesEmployeeId && matchesEmployeeName && matchesDivision && matchesLocation && matchesStatus;
     });
   };
 
@@ -318,23 +479,36 @@ const ProjectAllocation = () => {
     return [...employees].sort((a, b) => compareEmployeeCodes(a.employeeId, b.employeeId));
   };
 
-  // Function to refresh data from MongoDB
-  const refreshData = async () => {
-    try {
-      const [projRes, allocRes, empRes] = await Promise.all([
-        projectAPI.getAllProjects(),
-        allocationAPI.getAllAllocations(),
-        employeeAPI.getAllEmployees(),
-      ]);
-      setProjects(Array.isArray(projRes.data) ? projRes.data : []);
-      setAllocations(Array.isArray(allocRes.data) ? allocRes.data : []);
-      const allEmployees = Array.isArray(empRes.data) ? empRes.data : [];
-      setEmployees(allEmployees.filter(emp => emp.status === 'Active' || emp.status === 'ACTIVE'));
-    } catch (e) {
-      console.error('Failed to refresh data from MongoDB:', e);
-      alert('Failed to refresh data from database.');
-    }
+  const getModalDivisionOptions = () => {
+    const divSet = new Set(divisions);
+    employees.forEach(emp => {
+      if (emp.division) divSet.add(emp.division);
+      if (emp.department) divSet.add(emp.department);
+    });
+    projects.forEach(p => {
+      if (p.division) divSet.add(p.division);
+    });
+    return ['All', ...Array.from(divSet).filter(Boolean).sort()];
   };
+
+  const getEmployeesByDivision = (divisionName) => {
+    const sorted = getAllEmployeesSorted();
+    if (!divisionName || divisionName === 'All') return sorted;
+    const norm = String(divisionName).trim().toLowerCase();
+    return sorted.filter(emp => {
+      const empDiv = String(emp.division || emp.department || '').trim().toLowerCase();
+      if (!empDiv) return false;
+      if (empDiv === norm) return true;
+      if (norm.includes('tek') && empDiv.includes('tek')) return true;
+      if (norm.includes('sds') && empDiv.includes('sds')) return true;
+      if (norm.includes('das') && empDiv.includes('das')) return true;
+      if (norm.includes('elec') && empDiv.includes('elec')) return true;
+      if (norm.includes('hr') && empDiv.includes('hr')) return true;
+      return empDiv.includes(norm) || norm.includes(empDiv);
+    });
+  };
+
+
 
   // Calculate current user's allocations
   const myAllocations = allocations.filter(alloc => {
@@ -361,13 +535,30 @@ const ProjectAllocation = () => {
     return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   };
 
-  const getStatusBadge = (status) => {
-    const baseClasses = "px-3 py-1 rounded-full text-xs font-semibold";
-    switch ((status || '').toLowerCase()) {
-      case 'active': return `${baseClasses} bg-green-100 text-green-800`;
-      case 'completed': return `${baseClasses} bg-gray-100 text-gray-800`;
-      default: return `${baseClasses} bg-gray-100 text-gray-800`;
+  const getCategoryBadge = (category) => {
+    const cat = String(category || 'Product').trim();
+    if (cat === 'Non-Product') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-amber-50 to-orange-50 text-orange-700 border border-orange-200/80 shadow-xs">
+          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse"></span>
+          Non-Product
+        </span>
+      );
     }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-blue-50 to-indigo-50 text-indigo-700 border border-indigo-200/80 shadow-xs">
+        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+        Product
+      </span>
+    );
+  };
+
+  const getStatusBadge = (status) => {
+    const s = (status || '').toLowerCase();
+    if (s === 'active') {
+      return "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-xs";
+    }
+    return "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 shadow-xs";
   };
 
   // Generate project code based on division
@@ -393,6 +584,18 @@ const ProjectAllocation = () => {
 
     const nextNumber = existingCodes.length > 0 ? Math.max(...existingCodes) + 1 : 0;
     return `${prefix}-${nextNumber.toString().padStart(3, '0')}`;
+  };
+
+  const getDivisionWiseProjectCounts = () => {
+    const counts = {};
+    divisions.forEach(d => { counts[d] = 0; });
+    projects.forEach(p => {
+      const div = p.division || 'Unassigned';
+      if (Object.prototype.hasOwnProperty.call(counts, div)) {
+        counts[div] += 1;
+      }
+    });
+    return counts;
   };
 
   // Filter helpers with location filter
@@ -447,30 +650,43 @@ const ProjectAllocation = () => {
     onClear,
     isOpen,
     onToggle,
+    onClose,
     type = 'text'
   }) => {
     const [searchQuery, setSearchQuery] = useState('');
-    const allSelected = selectedValues.length === options.length;
+    const containerRef = useRef(null);
 
-    // Reset search query when dropdown closes
     useEffect(() => {
       if (!isOpen) {
         setSearchQuery('');
+        return;
       }
-    }, [isOpen]);
+      const handleOutsideClick = (e) => {
+        if (containerRef.current && !containerRef.current.contains(e.target)) {
+          if (onClose) onClose();
+        }
+      };
+      document.addEventListener('mousedown', handleOutsideClick);
+      return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }, [isOpen, onClose]);
 
     const q = searchQuery.toLowerCase().trim();
     const filteredOptions = q.length === 0
       ? options
       : options.filter(option => String(option || '').toLowerCase().includes(q));
 
+    const allSelected = options.length > 0 && selectedValues.length === options.length;
+
     return (
-      <div className="relative">
+      <div ref={containerRef} className={`relative ${isOpen ? 'z-50' : 'z-10'}`} onClick={(e) => e.stopPropagation()}>
         <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
         <div className="relative">
           <button
             type="button"
-            onClick={onToggle}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
             className="w-full p-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white flex justify-between items-center"
           >
             <span className="truncate">
@@ -485,27 +701,30 @@ const ProjectAllocation = () => {
           </button>
 
           {isOpen && (
-            <div className="absolute z-20 w-full mt-1 bg-white border border-gray-300 rounded shadow-lg max-h-72 overflow-hidden flex flex-col" style={{ minWidth: '220px' }}>
-              <div className="p-2 border-b border-gray-200 bg-gray-50 flex flex-col gap-2">
+            <div
+              className="absolute top-full left-0 z-50 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-2xl max-h-80 flex flex-col"
+              style={{ minWidth: '220px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-2 border-b border-gray-200 bg-gray-50 flex flex-col gap-2 flex-shrink-0">
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full p-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
                   placeholder="Search..."
-                  onClick={(e) => e.stopPropagation()} // Stop toggle when clicking input
+                  onClick={(e) => e.stopPropagation()}
                 />
-                <div className="flex justify-between items-center">
+                <div className="flex justify-between items-center px-1">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       if (q.length > 0) {
                         const isAllFilteredSelected = filteredOptions.every(opt => selectedValues.includes(opt));
                         if (isAllFilteredSelected) {
-                          // deselect filtered
                           onSelectAll(selectedValues.filter(val => !filteredOptions.includes(val)));
                         } else {
-                          // select filtered
                           onSelectAll(Array.from(new Set([...selectedValues, ...filteredOptions])));
                         }
                       } else {
@@ -522,7 +741,10 @@ const ProjectAllocation = () => {
                   {selectedValues.length > 0 && (
                     <button
                       type="button"
-                      onClick={onClear}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onClear();
+                      }}
                       className="text-xs font-semibold text-red-600 hover:text-red-800"
                     >
                       Clear
@@ -530,19 +752,26 @@ const ProjectAllocation = () => {
                   )}
                 </div>
               </div>
-              <div className="overflow-y-auto max-h-48">
+              <div className="overflow-y-auto max-h-56 p-1">
                 {filteredOptions.length === 0 ? (
                   <div className="p-3 text-xs text-gray-500 text-center">No results</div>
                 ) : (
                   filteredOptions.map(option => (
-                    <label key={option} className="flex items-center p-2 hover:bg-gray-50 cursor-pointer">
+                    <label
+                      key={option}
+                      className="flex items-center p-2 hover:bg-gray-50 cursor-pointer rounded"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <input
                         type="checkbox"
-                        checked={selectedValues.includes(option)}
-                        onChange={() => onChange(option)}
+                        checked={selectedValues.some(v => String(v).trim().toLowerCase() === String(option).trim().toLowerCase())}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          onChange(option);
+                        }}
                         className="mr-2 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                       />
-                      <span className={`text-sm ${type === 'code' ? 'font-mono' : ''}`}>{option}</span>
+                      <span className={`text-sm ${type === 'code' ? 'font-mono text-blue-600 font-semibold' : 'text-gray-800'}`}>{option}</span>
                     </label>
                   ))
                 )}
@@ -648,6 +877,154 @@ const ProjectAllocation = () => {
     );
   };
 
+  const MultiSelectEmployeeChecklist = ({
+    employees,
+    selectedEmployeeIds,
+    onToggleEmployee,
+    onSetEmployeeIds,
+    placeholder = 'Select Employee(s)'
+  }) => {
+    const [isOpen, setIsOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const containerRef = useRef(null);
+    const inputRef = useRef(null);
+
+    useEffect(() => {
+      if (!isOpen) return;
+      const onMouseDown = (e) => {
+        if (containerRef.current && !containerRef.current.contains(e.target)) {
+          setIsOpen(false);
+        }
+      };
+      document.addEventListener('mousedown', onMouseDown);
+      return () => document.removeEventListener('mousedown', onMouseDown);
+    }, [isOpen]);
+
+    useEffect(() => {
+      if (!isOpen) return;
+      setQuery('');
+      setTimeout(() => {
+        try { inputRef.current?.focus(); } catch (_) { }
+      }, 0);
+    }, [isOpen]);
+
+    const q = String(query || '').trim().toLowerCase();
+    const filteredEmployees = q.length === 0
+      ? employees
+      : employees.filter(e =>
+          String(e.name || '').toLowerCase().includes(q) ||
+          String(e.employeeId || '').toLowerCase().includes(q) ||
+          String(e.division || e.department || '').toLowerCase().includes(q)
+        );
+
+    const isAllFilteredSelected = filteredEmployees.length > 0 &&
+      filteredEmployees.every(e => selectedEmployeeIds.includes(e.employeeId));
+
+    let displayText = placeholder;
+    if (selectedEmployeeIds.length === 1) {
+      const emp = employees.find(e => e.employeeId === selectedEmployeeIds[0]);
+      displayText = emp ? `${emp.name} (${emp.employeeId})` : selectedEmployeeIds[0];
+    } else if (selectedEmployeeIds.length > 1) {
+      displayText = `${selectedEmployeeIds.length} employees selected`;
+    }
+
+    return (
+      <div ref={containerRef} className="relative">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsOpen(v => !v);
+          }}
+          className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white flex justify-between items-center text-left cursor-pointer"
+        >
+          <span className={`truncate ${selectedEmployeeIds.length > 0 ? 'font-medium text-gray-900' : 'text-gray-500'}`}>
+            {displayText}
+          </span>
+          <ChevronDown size={18} className={`ml-2 flex-shrink-0 transform transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        </button>
+
+        {isOpen && (
+          <div className="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-xl overflow-hidden flex flex-col max-h-72">
+            <div className="p-2 border-b border-gray-200 bg-gray-50 space-y-2">
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setIsOpen(false);
+                }}
+                className="w-full p-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                placeholder="Search employee by name, ID, division..."
+              />
+              <div className="flex justify-between items-center text-xs px-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const filteredCodes = filteredEmployees.map(e => e.employeeId).filter(Boolean);
+                    if (isAllFilteredSelected) {
+                      onSetEmployeeIds(selectedEmployeeIds.filter(code => !filteredCodes.includes(code)));
+                    } else {
+                      onSetEmployeeIds(Array.from(new Set([...selectedEmployeeIds, ...filteredCodes])));
+                    }
+                  }}
+                  className="font-semibold text-blue-600 hover:text-blue-800"
+                >
+                  {isAllFilteredSelected ? 'Deselect Filtered' : 'Select All Filtered'}
+                </button>
+                {selectedEmployeeIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onSetEmployeeIds([])}
+                    className="font-semibold text-red-600 hover:text-red-800"
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="overflow-y-auto max-h-52 p-1 divide-y divide-gray-100">
+              {filteredEmployees.length === 0 ? (
+                <div className="p-3 text-sm text-gray-500 text-center">No employees found</div>
+              ) : (
+                filteredEmployees.map((emp) => {
+                  const isChecked = selectedEmployeeIds.includes(emp.employeeId);
+                  return (
+                    <label
+                      key={emp.employeeId || emp._id}
+                      className="flex items-center px-3 py-2 hover:bg-blue-50 cursor-pointer rounded transition-colors"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => onToggleEmployee(emp.employeeId)}
+                        className="mr-3 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <div className="flex-1 text-sm">
+                        <span className="font-medium text-gray-800">{emp.name}</span>
+                        {emp.employeeId && (
+                          <span className="ml-2 text-xs font-mono text-gray-500">({emp.employeeId})</span>
+                        )}
+                      </div>
+                      {(emp.division || emp.department) && (
+                        <span className="text-xs px-2 py-0.5 rounded bg-gray-100 text-gray-600 font-medium ml-2">
+                          {emp.division || emp.department}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // View modal handlers
   const openViewModal = (item, type) => {
     setViewingItem({ ...item, type });
@@ -675,6 +1052,7 @@ const ProjectAllocation = () => {
       setEditingProject(project);
       setProjectForm({
         name: project.name,
+        projectCategory: project.projectCategory || 'Product',
         division: project.division,
         branch: project.branch,
         startDate: project.startDate || '',
@@ -685,6 +1063,7 @@ const ProjectAllocation = () => {
       setEditingProject(null);
       setProjectForm({
         name: '',
+        projectCategory: 'Product',
         division: '',
         branch: '',
         startDate: '',
@@ -701,7 +1080,7 @@ const ProjectAllocation = () => {
   };
 
   const handleProjectSave = async () => {
-    if (!projectForm.name || !projectForm.division || !projectForm.branch || !projectForm.startDate || !projectForm.endDate) {
+    if (!projectForm.name || !projectForm.projectCategory || !projectForm.division || !projectForm.branch || !projectForm.startDate || !projectForm.endDate) {
       setMessageModal({ isOpen: true, title: 'Missing Fields', message: 'Please fill all required fields.' });
       return;
     }
@@ -728,6 +1107,7 @@ const ProjectAllocation = () => {
 
     const payload = {
       name: projectForm.name,
+      projectCategory: projectForm.projectCategory || 'Product',
       code: projectCode,
       division: projectForm.division,
       branch: projectForm.branch,
@@ -735,10 +1115,13 @@ const ProjectAllocation = () => {
       endDate: projectForm.endDate,
       status: projectForm.status,
       description: editingProject ? editingProject.description || `${projectForm.name} project` : `${projectForm.name} project`,
+      updatedBy: user.name || user.fullName || user.email || 'Admin',
+      updatedById: user.employeeId || user._id || '',
+      userRole: user.role || ''
     };
 
     if (editingProject) {
-      const keys = ['name', 'division', 'branch', 'startDate', 'endDate', 'status'];
+      const keys = ['name', 'projectCategory', 'division', 'branch', 'startDate', 'endDate', 'status'];
       const unchanged = keys.every(k => String(editingProject[k] || '') === String(payload[k] || ''));
       if (unchanged) {
         setMessageModal({ isOpen: true, title: 'No Changes', message: 'No changes detected.' });
@@ -760,6 +1143,30 @@ const ProjectAllocation = () => {
     }
   };
 
+  const openProjectAuditModal = async (project) => {
+    if (!project) return;
+    const targetId = project._id || project.id || project.code;
+    try {
+      let logs = [];
+      if (targetId) {
+        const res = await projectAPI.getProjectAuditLogs(targetId);
+        logs = Array.isArray(res.data) ? res.data : [];
+      }
+      setProjectAuditModal({
+        isOpen: true,
+        project,
+        logs
+      });
+    } catch (e) {
+      console.error("Error loading project audit logs:", e);
+      setProjectAuditModal({
+        isOpen: true,
+        project,
+        logs: []
+      });
+    }
+  };
+
   const openDeleteProjectModal = (project) => {
     if (!canEdit) {
       alert("You don't have permission to delete projects.");
@@ -777,9 +1184,13 @@ const ProjectAllocation = () => {
     if (!projectId) return;
     try {
       const removedCount = allocations.filter(a => String(a.projectId) === String(projectId)).length;
-      await projectAPI.deleteProject(projectId);
-      setProjects(prev => prev.filter(p => p._id !== projectId));
-      setAllocations(prev => prev.filter(a => String(a.projectId) !== String(projectId)));
+      await projectAPI.deleteProject(projectId, {
+        updatedBy: user.name || user.fullName || user.email || 'Admin',
+        updatedById: user.employeeId || user._id || '',
+        userRole: user.role || ''
+      });
+      await refreshData();
+      try { window.dispatchEvent(new Event('project-allocations-updated')); } catch (_) { }
       setDeleteProjectModal({ isOpen: false, projectId: null, projectName: '' });
       setSuccessModal({ isOpen: true, message: `Project deleted${removedCount > 0 ? ` with ${removedCount} allocation(s) removed` : ''}.` });
     } catch (e) {
@@ -805,6 +1216,8 @@ const ProjectAllocation = () => {
       setAllocationForm({
         projectId: allocation.projectId || '',
         projectName: allocation.projectName,
+        projectCategory: allocation.projectCategory || 'All',
+        division: allocation.projectDivision || allocation.division || 'All',
         employeeName: allocation.employeeName,
         employeeId: allocation.employeeCode || allocation.employeeId || '',
         employeeIds: [allocation.employeeCode || allocation.employeeId].filter(Boolean)
@@ -814,6 +1227,8 @@ const ProjectAllocation = () => {
       setAllocationForm({
         projectId: '',
         projectName: '',
+        projectCategory: 'All',
+        division: 'All',
         employeeName: '',
         employeeId: '',
         employeeIds: []
@@ -1117,28 +1532,123 @@ const ProjectAllocation = () => {
           </Modal>
 
 
-          {/* Controls */}
-          <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
-            <div className="flex justify-between items-center">
-              <div className="flex space-x-2">
+          {/* KPI Summary Cards */}
+          <div className="space-y-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Total Projects */}
+              <div className="bg-gradient-to-br from-indigo-900 via-[#1e1b4b] to-[#262760] p-5 rounded-2xl text-white shadow-xl shadow-indigo-950/20 border border-indigo-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+                <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-indigo-500/10 rounded-full blur-xl group-hover:bg-indigo-500/20 transition-all"></div>
+                <div className="flex justify-between items-center relative z-10">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-indigo-200/80">Total Master Projects</p>
+                    <h3 className="text-3xl font-extrabold mt-1 text-white">{projects.length}</h3>
+                  </div>
+                  <div className="p-3 bg-indigo-500/20 rounded-xl border border-indigo-400/30 text-indigo-300">
+                    <Building2 size={24} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Product Projects */}
+              <div className="bg-gradient-to-br from-blue-900 via-[#172554] to-[#1e3a8a] p-5 rounded-2xl text-white shadow-xl shadow-blue-950/20 border border-blue-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+                <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-blue-500/10 rounded-full blur-xl group-hover:bg-blue-500/20 transition-all"></div>
+                <div className="flex justify-between items-center relative z-10">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-blue-200/80">Product Projects</p>
+                    <h3 className="text-3xl font-extrabold mt-1 text-white">
+                      {projects.filter(p => (p.projectCategory || 'Product') === 'Product').length}
+                    </h3>
+                  </div>
+                  <div className="p-3 bg-blue-500/20 rounded-xl border border-blue-400/30 text-blue-300 font-bold text-xs">
+                    PROD
+                  </div>
+                </div>
+              </div>
+
+              {/* Non-Product Activities */}
+              <div className="bg-gradient-to-br from-amber-900 via-[#451a03] to-[#78350f] p-5 rounded-2xl text-white shadow-xl shadow-amber-950/20 border border-amber-500/20 relative overflow-hidden group hover:scale-[1.01] transition-all">
+                <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-amber-500/10 rounded-full blur-xl group-hover:bg-amber-500/20 transition-all"></div>
+                <div className="flex justify-between items-center relative z-10">
+                  <div>
+                    <p className="text-xs font-medium uppercase tracking-wider text-amber-200/80">Non-Product Activities</p>
+                    <h3 className="text-3xl font-extrabold mt-1 text-white">
+                      {projects.filter(p => p.projectCategory === 'Non-Product').length}
+                    </h3>
+                  </div>
+                  <div className="p-3 bg-amber-500/20 rounded-xl border border-amber-400/30 text-amber-300 font-bold text-xs">
+                    INTERNAL
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Division-Wise Project Statistics Card */}
+            <div className="bg-gradient-to-br from-purple-950 via-[#2e1065] to-[#3b0764] p-5 rounded-2xl text-white shadow-xl shadow-purple-950/20 border border-purple-500/20 relative overflow-hidden">
+              <div className="flex items-center gap-2 mb-3">
+                <Building2 size={18} className="text-purple-300" />
+                <h4 className="text-xs font-bold uppercase tracking-wider text-purple-200">Division-Wise Project Statistics</h4>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                {Object.entries(getDivisionWiseProjectCounts()).map(([divName, count]) => (
+                  <div
+                    key={divName}
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/10 border border-white/10 text-purple-100"
+                  >
+                    <span className="truncate mr-2 font-medium">{divName}</span>
+                    <span className="bg-purple-400/30 px-2.5 py-0.5 rounded-full text-white font-mono font-extrabold text-xs">
+                      {count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Controls Header */}
+          <div className="bg-white/90 backdrop-blur-md rounded-2xl shadow-xl shadow-indigo-950/5 border border-slate-200/80 p-4 mb-6 relative z-20">
+            <div className="flex flex-wrap gap-4 justify-between items-center">
+              <div className="flex items-center bg-slate-100/80 p-1.5 rounded-xl border border-slate-200/60 space-x-1">
                 <button
                   onClick={() => setActiveTab('projects')}
-                  className={`px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${activeTab === 'projects' ? 'bg-[#262760] text-white' : 'text-gray-600 hover:text-gray-800 hover:bg-gray-100'}`}
+                  className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all duration-200 flex items-center gap-2 ${
+                    activeTab === 'projects'
+                      ? 'bg-gradient-to-r from-[#262760] to-[#3a3c8c] text-white shadow-md shadow-indigo-900/20 scale-[1.02]'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
                 >
                   <Building2 size={16} />
-                  Projects
+                  Projects Master
                 </button>
                 <button
                   onClick={() => setActiveTab('allocations')}
-                  className={`px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${activeTab === 'allocations' ? 'bg-[#262760] text-white' : 'text-gray-600 hover:text-gray-800 hover:bg-gray-100'}`}
+                  className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all duration-200 flex items-center gap-2 ${
+                    activeTab === 'allocations'
+                      ? 'bg-gradient-to-r from-[#262760] to-[#3a3c8c] text-white shadow-md shadow-indigo-900/20 scale-[1.02]'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
                 >
                   <Users size={16} />
-                  Allocations
+                  All Allocations
+                </button>
+                <button
+                  onClick={() => setActiveTab('auditLogs')}
+                  className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all duration-200 flex items-center gap-2 ${
+                    activeTab === 'auditLogs'
+                      ? 'bg-gradient-to-r from-[#262760] to-[#3a3c8c] text-white shadow-md shadow-indigo-900/20 scale-[1.02]'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  <History size={16} />
+                  Audit Logs
                 </button>
                 {!canEdit && (
                   <button
                     onClick={() => setActiveTab('myAllocations')}
-                    className={`px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${activeTab === 'myAllocations' ? 'bg-[#262760] text-white' : 'text-gray-600 hover:text-gray-800 hover:bg-gray-100'}`}
+                    className={`px-5 py-2.5 rounded-lg font-semibold text-sm transition-all duration-200 flex items-center gap-2 ${
+                      activeTab === 'myAllocations'
+                        ? 'bg-gradient-to-r from-[#262760] to-[#3a3c8c] text-white shadow-md shadow-indigo-900/20 scale-[1.02]'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
                   >
                     <Target size={16} />
                     My Allocations
@@ -1146,41 +1656,45 @@ const ProjectAllocation = () => {
                 )}
               </div>
 
-              <div className="flex items-center space-x-4">
-
-
+              <div className="flex items-center space-x-3">
                 {/* Filter Button */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowFilters(!showFilters);
-                  }}
-                  className={`px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${showFilters ? 'bg-[#262760] text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                {activeTab !== 'auditLogs' && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowFilters(!showFilters);
+                    }}
+                    className={`px-4 py-2.5 rounded-xl font-semibold text-sm transition-all flex items-center gap-2 border ${
+                      showFilters
+                        ? 'bg-[#262760] text-white border-[#262760] shadow-md'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
-                >
-                  <Filter size={16} />
-                  Filters
-                  {(hasActiveProjectFilters || hasActiveAllocationFilters) && (
-                    <span className="bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                      !
-                    </span>
-                  )}
-                </button>
+                  >
+                    <Filter size={16} />
+                    Filters
+                    {(hasActiveProjectFilters || hasActiveAllocationFilters) && (
+                      <span className="bg-red-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center animate-pulse">
+                        !
+                      </span>
+                    )}
+                  </button>
+                )}
 
-                {canEdit && (
+                {/* Action Button */}
+                {canEdit && activeTab !== 'auditLogs' && (
                   <button
                     onClick={() => activeTab === 'projects' ? openProjectModal() : openAllocationModal()}
-                    className="px-4 py-2 bg-[#262760] text-white rounded-lg font-medium hover:bg-[#1f204d] transition-colors flex items-center gap-2"
+                    className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 text-white rounded-xl font-semibold text-sm shadow-lg shadow-indigo-600/30 hover:shadow-indigo-600/40 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-2"
                   >
                     {activeTab === 'projects' ? (
                       <>
                         <Building2 size={16} />
-                        Add Project
+                        + Add Project
                       </>
                     ) : (
                       <>
                         <Users size={16} />
-                        Allocate
+                        + Allocate Resource
                       </>
                     )}
                   </button>
@@ -1189,8 +1703,8 @@ const ProjectAllocation = () => {
             </div>
 
             {/* Filters Panel */}
-            {showFilters && (
-              <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200" onClick={(e) => e.stopPropagation()}>
+            {showFilters && activeTab !== 'auditLogs' && (
+              <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200 relative z-20" onClick={(e) => e.stopPropagation()}>
                 <div className="flex justify-between items-center mb-4">
                   <h3 className="font-semibold text-gray-800">Filters</h3>
                   <div className="flex space-x-2">
@@ -1205,34 +1719,42 @@ const ProjectAllocation = () => {
                 </div>
 
                 {activeTab === 'projects' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
                     <MultiSelectDropdown
                       label="Project Code"
-                      options={getUniqueProjectCodes(projectFilters.division)}
+                      options={getUniqueProjectCodes(projectFilters.division, 'projects')}
                       selectedValues={projectFilters.projectCode}
                       onChange={(value) => handleProjectFilterChange('projectCode', value)}
                       onSelectAll={(options) => selectAllProjectFilters('projectCode', options)}
                       onClear={() => clearProjectFilter('projectCode')}
                       isOpen={projectDropdowns.projectCode}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleProjectDropdown('projectCode');
-                      }}
+                      onToggle={() => toggleProjectDropdown('projectCode')}
+                      onClose={() => setProjectDropdowns(prev => ({ ...prev, projectCode: false }))}
                       type="code"
                     />
 
                     <MultiSelectDropdown
                       label="Project Name"
-                      options={getUniqueProjectNames(projectFilters.division)}
+                      options={getUniqueProjectNames(projectFilters.division, 'projects')}
                       selectedValues={projectFilters.projectName}
                       onChange={(value) => handleProjectFilterChange('projectName', value)}
                       onSelectAll={(options) => selectAllProjectFilters('projectName', options)}
                       onClear={() => clearProjectFilter('projectName')}
                       isOpen={projectDropdowns.projectName}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleProjectDropdown('projectName');
-                      }}
+                      onToggle={() => toggleProjectDropdown('projectName')}
+                      onClose={() => setProjectDropdowns(prev => ({ ...prev, projectName: false }))}
+                    />
+
+                    <MultiSelectDropdown
+                      label="Project Category"
+                      options={projectCategories}
+                      selectedValues={projectFilters.projectCategory}
+                      onChange={(value) => handleProjectFilterChange('projectCategory', value)}
+                      onSelectAll={(options) => selectAllProjectFilters('projectCategory', options)}
+                      onClear={() => clearProjectFilter('projectCategory')}
+                      isOpen={projectDropdowns.projectCategory}
+                      onToggle={() => toggleProjectDropdown('projectCategory')}
+                      onClose={() => setProjectDropdowns(prev => ({ ...prev, projectCategory: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1243,10 +1765,8 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllProjectFilters('division', options)}
                       onClear={() => clearProjectFilter('division')}
                       isOpen={projectDropdowns.division}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleProjectDropdown('division');
-                      }}
+                      onToggle={() => toggleProjectDropdown('division')}
+                      onClose={() => setProjectDropdowns(prev => ({ ...prev, division: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1257,10 +1777,8 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllProjectFilters('location', options)}
                       onClear={() => clearProjectFilter('location')}
                       isOpen={projectDropdowns.location}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleProjectDropdown('location');
-                      }}
+                      onToggle={() => toggleProjectDropdown('location')}
+                      onClose={() => setProjectDropdowns(prev => ({ ...prev, location: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1271,43 +1789,49 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllProjectFilters('status', options)}
                       onClear={() => clearProjectFilter('status')}
                       isOpen={projectDropdowns.status}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleProjectDropdown('status');
-                      }}
+                      onToggle={() => toggleProjectDropdown('status')}
+                      onClose={() => setProjectDropdowns(prev => ({ ...prev, status: false }))}
                     />
                   </div>
                 )}
 
                 {(activeTab === 'allocations' || activeTab === 'myAllocations') && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3">
                     <MultiSelectDropdown
                       label="Project Code"
-                      options={getUniqueProjectCodes(allocationFilters.division)}
+                      options={getUniqueProjectCodes(allocationFilters.division, 'allocations')}
                       selectedValues={allocationFilters.projectCode}
                       onChange={(value) => handleAllocationFilterChange('projectCode', value)}
                       onSelectAll={(options) => selectAllAllocationFilters('projectCode', options)}
                       onClear={() => clearAllocationFilter('projectCode')}
                       isOpen={allocationDropdowns.projectCode}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleAllocationDropdown('projectCode');
-                      }}
+                      onToggle={() => toggleAllocationDropdown('projectCode')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, projectCode: false }))}
                       type="code"
                     />
 
                     <MultiSelectDropdown
                       label="Project Name"
-                      options={getUniqueProjectNames(allocationFilters.division)}
+                      options={getUniqueProjectNames(allocationFilters.division, 'allocations')}
                       selectedValues={allocationFilters.projectName}
                       onChange={(value) => handleAllocationFilterChange('projectName', value)}
                       onSelectAll={(options) => selectAllAllocationFilters('projectName', options)}
                       onClear={() => clearAllocationFilter('projectName')}
                       isOpen={allocationDropdowns.projectName}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleAllocationDropdown('projectName');
-                      }}
+                      onToggle={() => toggleAllocationDropdown('projectName')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, projectName: false }))}
+                    />
+
+                    <MultiSelectDropdown
+                      label="Project Category"
+                      options={projectCategories}
+                      selectedValues={allocationFilters.projectCategory}
+                      onChange={(value) => handleAllocationFilterChange('projectCategory', value)}
+                      onSelectAll={(options) => selectAllAllocationFilters('projectCategory', options)}
+                      onClear={() => clearAllocationFilter('projectCategory')}
+                      isOpen={allocationDropdowns.projectCategory}
+                      onToggle={() => toggleAllocationDropdown('projectCategory')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, projectCategory: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1318,11 +1842,21 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllAllocationFilters('employeeId', options)}
                       onClear={() => clearAllocationFilter('employeeId')}
                       isOpen={allocationDropdowns.employeeId}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleAllocationDropdown('employeeId');
-                      }}
+                      onToggle={() => toggleAllocationDropdown('employeeId')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, employeeId: false }))}
                       type="code"
+                    />
+
+                    <MultiSelectDropdown
+                      label="Employee Name"
+                      options={getUniqueEmployeeNames(allocationFilters.division)}
+                      selectedValues={allocationFilters.employeeName}
+                      onChange={(value) => handleAllocationFilterChange('employeeName', value)}
+                      onSelectAll={(options) => selectAllAllocationFilters('employeeName', options)}
+                      onClear={() => clearAllocationFilter('employeeName')}
+                      isOpen={allocationDropdowns.employeeName}
+                      onToggle={() => toggleAllocationDropdown('employeeName')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, employeeName: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1333,10 +1867,8 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllAllocationFilters('division', options)}
                       onClear={() => clearAllocationFilter('division')}
                       isOpen={allocationDropdowns.division}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleAllocationDropdown('division');
-                      }}
+                      onToggle={() => toggleAllocationDropdown('division')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, division: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1347,10 +1879,8 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllAllocationFilters('location', options)}
                       onClear={() => clearAllocationFilter('location')}
                       isOpen={allocationDropdowns.location}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleAllocationDropdown('location');
-                      }}
+                      onToggle={() => toggleAllocationDropdown('location')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, location: false }))}
                     />
 
                     <MultiSelectDropdown
@@ -1361,10 +1891,8 @@ const ProjectAllocation = () => {
                       onSelectAll={(options) => selectAllAllocationFilters('status', options)}
                       onClear={() => clearAllocationFilter('status')}
                       isOpen={allocationDropdowns.status}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        toggleAllocationDropdown('status');
-                      }}
+                      onToggle={() => toggleAllocationDropdown('status')}
+                      onClose={() => setAllocationDropdowns(prev => ({ ...prev, status: false }))}
                     />
                   </div>
                 )}
@@ -1429,6 +1957,7 @@ const ProjectAllocation = () => {
                         <tr className="bg-[#262760] text-white">
                           <th className="p-3 text-left text-sm font-semibold border-b">Project Code</th>
                           <th className="p-3 text-left text-sm font-semibold border-b">Project Name</th>
+                          <th className="p-3 text-left text-sm font-semibold border-b">Project Category</th>
                           <th className="p-3 text-left text-sm font-semibold border-b">Division</th>
                           <th className="p-3 text-left text-sm font-semibold border-b">Location</th>
                           <th className="p-3 text-left text-sm font-semibold border-b">Start Date</th>
@@ -1447,6 +1976,9 @@ const ProjectAllocation = () => {
                               <div className="font-medium text-gray-900">{project.name}</div>
                             </td>
                             <td className="p-3">
+                              {getCategoryBadge(project.projectCategory)}
+                            </td>
+                            <td className="p-3">
                               <div className="text-sm text-gray-600">{project.division}</div>
                             </td>
                             <td className="p-3">
@@ -1463,6 +1995,13 @@ const ProjectAllocation = () => {
                                   title="View"
                                 >
                                   <Eye size={14} />
+                                </button>
+                                <button
+                                  onClick={() => openProjectAuditModal(project)}
+                                  className="p-1 bg-purple-100 text-purple-600 rounded hover:bg-purple-200 transition-colors"
+                                  title="Audit History"
+                                >
+                                  <History size={14} />
                                 </button>
                                 {canEdit && (
                                   <>
@@ -1544,13 +2083,20 @@ const ProjectAllocation = () => {
 
                   const groupedAllocationsMap = new Map();
                   filteredAllocations.forEach(alloc => {
-                    const key = alloc.projectId || alloc.projectCode;
+                    const matchedProject = projects.find(p => String(p._id) === String(alloc.projectId) || (alloc.projectCode && p.code === alloc.projectCode));
+                    const currentProjectName = matchedProject ? matchedProject.name : alloc.projectName;
+                    const currentProjectCode = matchedProject ? matchedProject.code : alloc.projectCode;
+                    const currentCategory = matchedProject ? (matchedProject.projectCategory || 'Product') : (alloc.projectCategory || 'Product');
+                    const currentDivision = matchedProject ? matchedProject.division : (alloc.projectDivision || alloc.division);
+                    const key = matchedProject ? String(matchedProject._id) : (alloc.projectId || alloc.projectCode || alloc.projectName);
+
                     if (!groupedAllocationsMap.has(key)) {
                       groupedAllocationsMap.set(key, {
                         projectId: alloc.projectId,
-                        projectCode: alloc.projectCode,
-                        projectName: alloc.projectName,
-                        division: alloc.projectDivision || alloc.division,
+                        projectCode: currentProjectCode,
+                        projectName: currentProjectName,
+                        projectCategory: currentCategory,
+                        division: currentDivision,
                         branch: alloc.branch,
                         status: alloc.status,
                         employees: [],
@@ -1572,10 +2118,11 @@ const ProjectAllocation = () => {
                           <tr className="bg-[#262760] text-white">
                             <th className="p-3 text-left text-sm font-semibold border-b w-[10%]">Project Code</th>
                             <th className="p-3 text-left text-sm font-semibold border-b w-[15%]">Project Name</th>
+                            <th className="p-3 text-left text-sm font-semibold border-b w-[12%]">Project Category</th>
                             <th className="p-3 text-left text-sm font-semibold border-b w-[10%]">Division</th>
-                            <th className="p-3 text-left text-sm font-semibold border-b w-[35%]">Allocated Employees</th>
+                            <th className="p-3 text-left text-sm font-semibold border-b w-[30%]">Allocated Employees</th>
                             <th className="p-3 text-left text-sm font-semibold border-b w-[10%]">Location</th>
-                            <th className="p-3 text-left text-sm font-semibold border-b w-[10%]">Status</th>
+                            <th className="p-3 text-left text-sm font-semibold border-b w-[8%]">Status</th>
                             <th className="p-3 text-left text-sm font-semibold border-b w-[10%]">Actions</th>
                           </tr>
                         </thead>
@@ -1587,6 +2134,9 @@ const ProjectAllocation = () => {
                               </td>
                               <td className="p-3 align-top">
                                 <div className="font-medium text-gray-900">{group.projectName}</div>
+                              </td>
+                              <td className="p-3 align-top">
+                                {getCategoryBadge(group.projectCategory)}
                               </td>
                               <td className="p-3 align-top">
                                 <div className="text-sm text-gray-600">{group.division}</div>
@@ -1634,6 +2184,8 @@ const ProjectAllocation = () => {
                                         setAllocationForm({
                                           projectId: group.projectId || '',
                                           projectName: group.projectName,
+                                          projectCategory: group.projectCategory || 'All',
+                                          division: group.division || group.projectDivision || 'All',
                                           employeeName: '',
                                           employeeId: '',
                                           employeeIds: []
@@ -1718,17 +2270,27 @@ const ProjectAllocation = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {getMyFilteredAllocations().map(allocation => (
-                          <tr key={allocation._id || allocation.id} className="hover:bg-gray-50 border-b">
-                            <td className="p-3">
-                              <div className="text-sm text-blue-600 font-mono font-semibold">{allocation.projectCode}</div>
-                            </td>
-                            <td className="p-3">
-                              <div className="font-medium text-gray-900">{allocation.projectName}</div>
-                            </td>
-                            <td className="p-3">
-                              <div className="text-sm text-gray-600">{allocation.projectDivision || allocation.division}</div>
-                            </td>
+                        {getMyFilteredAllocations().map(allocation => {
+                          const matchedProject = projects.find(p => String(p._id) === String(allocation.projectId) || (allocation.projectCode && p.code === allocation.projectCode));
+                          const currentName = matchedProject ? matchedProject.name : allocation.projectName;
+                          const currentCode = matchedProject ? matchedProject.code : allocation.projectCode;
+                          const currentCat = matchedProject ? (matchedProject.projectCategory || 'Product') : (allocation.projectCategory || 'Product');
+                          const currentDiv = matchedProject ? matchedProject.division : (allocation.projectDivision || allocation.division);
+
+                          return (
+                            <tr key={allocation._id || allocation.id} className="hover:bg-gray-50 border-b">
+                              <td className="p-3">
+                                <div className="text-sm text-blue-600 font-mono font-semibold">{currentCode}</div>
+                              </td>
+                              <td className="p-3">
+                                <div className="font-medium text-gray-900">{currentName}</div>
+                              </td>
+                              <td className="p-3">
+                                {getCategoryBadge(currentCat)}
+                              </td>
+                              <td className="p-3">
+                                <div className="text-sm text-gray-600">{currentDiv}</div>
+                              </td>
                             <td className="p-3">
                               <div className="text-sm text-gray-600">{allocation.branch}</div>
                             </td>
@@ -1752,11 +2314,205 @@ const ProjectAllocation = () => {
                               </button>
                             </td>
                           </tr>
+                        );
+                      })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Audit Logs Tab */}
+          {activeTab === 'auditLogs' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                <div className="flex justify-between items-center mb-5 pb-4 border-b border-gray-200">
+                  <div>
+                    <h3 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                      <History className="text-indigo-600" size={24} />
+                      Project Change Audit Logs
+                    </h3>
+                  </div>
+                  <span className="bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1.5 rounded-full border border-indigo-200">
+                    Total Audit Entries: {auditLogs.length}
+                  </span>
+                </div>
+
+                {auditLogs.length === 0 ? (
+                  <div className="text-center py-12 text-gray-500 bg-gray-50 rounded-lg border border-dashed border-gray-300">
+                    <History size={40} className="mx-auto mb-3 text-gray-400" />
+                    <p className="font-semibold text-gray-700 text-base">No Audit Logs Recorded</p>
+                    <p className="text-xs text-gray-400 mt-1">When project names or details are modified, complete audit trails will appear here automatically.</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#262760] text-white text-xs font-semibold uppercase tracking-wider">
+                          <th className="p-3.5 text-left border-b border-indigo-900/50 rounded-tl-lg">Date & Time</th>
+                          <th className="p-3.5 text-left border-b border-indigo-900/50">Project Code</th>
+                          <th className="p-3.5 text-left border-b border-indigo-900/50">Project Name Change (Replaced Name)</th>
+                          <th className="p-3.5 text-left border-b border-indigo-900/50">Field Changes Details</th>
+                          <th className="p-3.5 text-left border-b border-indigo-900/50">Allocations Updated</th>
+                          <th className="p-3.5 text-left border-b border-indigo-900/50 rounded-tr-lg">Changed By</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200 text-sm">
+                        {auditLogs.map((log) => (
+                          <tr key={log._id} className="hover:bg-slate-50 transition-colors">
+                            <td className="p-3 whitespace-nowrap">
+                              <div className="font-medium text-slate-800">
+                                {new Date(log.timestamp || log.createdAt).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {new Date(log.timestamp || log.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                              </div>
+                            </td>
+                            <td className="p-3 font-mono font-bold text-indigo-700 whitespace-nowrap">
+                              {log.projectCode || 'N/A'}
+                            </td>
+                            <td className="p-3">
+                              {log.action === 'PROJECT_DELETED' ? (
+                                <span className="px-2.5 py-1 bg-red-100 text-red-800 border border-red-200 rounded text-xs font-bold flex items-center gap-1 w-fit">
+                                  🗑️ DELETED: {log.oldProjectName}
+                                </span>
+                              ) : log.oldProjectName !== log.newProjectName ? (
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded text-xs font-semibold line-through">
+                                    {log.oldProjectName}
+                                  </span>
+                                  <span className="text-slate-400 font-bold">➔</span>
+                                  <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-xs font-bold">
+                                    {log.newProjectName}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="font-medium text-slate-800">{log.newProjectName}</span>
+                              )}
+                            </td>
+                            <td className="p-3">
+                              {log.action === 'PROJECT_DELETED' ? (
+                                <div className="text-xs bg-red-50 text-red-700 p-1.5 rounded border border-red-200 font-semibold">
+                                  Project deleted permanently along with all active allocations.
+                                </div>
+                              ) : (
+                                <div className="space-y-1.5 max-w-md">
+                                  {log.changes && log.changes.map((c, i) => (
+                                    <div key={i} className="text-xs bg-slate-100 p-1.5 rounded border border-slate-200">
+                                      <span className="font-semibold text-slate-700 capitalize">{c.field}:</span>{' '}
+                                      <span className="text-rose-600 line-through mr-1">{String(c.oldValue || 'Empty')}</span>
+                                      <span className="text-slate-400">➔</span>{' '}
+                                      <span className="text-emerald-700 font-medium">{String(c.newValue || 'Empty')}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              {log.action === 'PROJECT_DELETED' ? (
+                                <span className="px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 rounded-full text-xs font-semibold">
+                                  {log.affectedAllocationsCount || 0} allocation(s) removed
+                                </span>
+                              ) : (
+                                <span className="px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-semibold">
+                                  {log.affectedAllocationsCount || 0} allocation(s) updated
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <div className="font-semibold text-slate-800">{log.updatedBy || 'Admin'}</div>
+                              {log.userRole && (
+                                <div className="text-xs text-slate-500 capitalize">{log.userRole}</div>
+                              )}
+                            </td>
+                          </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Specific Project Audit Modal */}
+          {projectAuditModal.isOpen && (
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden">
+                <div className="p-6 bg-gradient-to-r from-[#262760] to-[#3a3c8c] text-white flex justify-between items-center">
+                  <div>
+                    <h3 className="text-lg font-bold flex items-center gap-2">
+                      <History size={20} />
+                      Audit Logs for {projectAuditModal.project?.name} ({projectAuditModal.project?.code})
+                    </h3>
+                    <p className="text-xs text-indigo-200 mt-1">Full revision history and project name change details</p>
+                  </div>
+                  <button
+                    onClick={() => setProjectAuditModal({ isOpen: false, project: null, logs: [] })}
+                    className="text-white hover:text-gray-300 font-bold text-xl"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="p-6 max-h-96 overflow-y-auto space-y-4">
+                  {projectAuditModal.logs.length === 0 ? (
+                    <div className="text-center py-8 text-gray-500">
+                      No change history recorded for this project yet.
+                    </div>
+                  ) : (
+                    projectAuditModal.logs.map((log) => (
+                      <div key={log._id} className="p-4 bg-slate-50 rounded-lg border border-slate-200 text-sm space-y-2">
+                        <div className="flex justify-between items-center border-b border-slate-200 pb-2">
+                          <div className="text-xs text-slate-500 font-medium">
+                            📅 {new Date(log.timestamp || log.createdAt).toLocaleString()}
+                          </div>
+                          <div className="text-xs font-semibold bg-indigo-100 text-indigo-800 px-2.5 py-0.5 rounded-full">
+                            By: {log.updatedBy || 'Admin'} ({log.userRole || 'User'})
+                          </div>
+                        </div>
+
+                        {log.oldProjectName !== log.newProjectName && (
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-semibold text-gray-700">Project Name Changed:</span>
+                            <span className="px-2 py-0.5 bg-amber-100 text-amber-800 line-through rounded">{log.oldProjectName}</span>
+                            <span>➔</span>
+                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded">{log.newProjectName}</span>
+                          </div>
+                        )}
+
+                        <div className="text-xs text-blue-700 font-medium">
+                          🔗 Allocations Auto-Updated: {log.affectedAllocationsCount || 0}
+                        </div>
+
+                        <div className="space-y-1 mt-2">
+                          <div className="text-xs font-bold text-slate-700">Modified Fields:</div>
+                          {log.changes && log.changes.map((c, i) => (
+                            <div key={i} className="text-xs bg-white p-2 rounded border border-slate-200 flex items-center justify-between">
+                              <span className="font-semibold capitalize text-slate-700">{c.field}:</span>
+                              <div>
+                                <span className="text-red-500 line-through mr-2">{String(c.oldValue || '-')}</span>
+                                <span>➔</span>
+                                <span className="text-green-600 font-bold ml-2">{String(c.newValue || '-')}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="p-4 bg-gray-50 border-t border-gray-200 text-right">
+                  <button
+                    onClick={() => setProjectAuditModal({ isOpen: false, project: null, logs: [] })}
+                    className="px-5 py-2 bg-slate-700 text-white rounded-lg text-sm font-semibold hover:bg-slate-800 transition-colors"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1781,6 +2537,10 @@ const ProjectAllocation = () => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Project Name</label>
                         <p className="text-lg font-semibold text-gray-900">{viewingItem.name}</p>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Project Category</label>
+                        <div>{getCategoryBadge(viewingItem.projectCategory)}</div>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Division</label>
@@ -1816,6 +2576,10 @@ const ProjectAllocation = () => {
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Project Name</label>
                         <p className="text-lg font-semibold text-gray-900">{viewingItem.projectName}</p>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Project Category</label>
+                        <div>{getCategoryBadge(viewingItem.projectCategory)}</div>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">Division</label>
@@ -1871,6 +2635,25 @@ const ProjectAllocation = () => {
 
                 <div className="p-6 space-y-4">
                   <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Project Category *</label>
+                    <select
+                      value={projectForm.projectCategory}
+                      onChange={(e) => {
+                        const cat = e.target.value;
+                        setProjectForm(prev => ({
+                          ...prev,
+                          projectCategory: cat,
+                          name: cat === 'Non-Product' && (!prev.name || !NON_PRODUCT_ACTIVITIES.includes(prev.name)) ? NON_PRODUCT_ACTIVITIES[0] : prev.name
+                        }));
+                      }}
+                      className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white font-medium text-gray-800"
+                    >
+                      <option value="Product">Product</option>
+                      <option value="Non-Product">Non-Product</option>
+                    </select>
+                  </div>
+
+                  <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Division *</label>
                     <select
                       value={projectForm.division}
@@ -1886,14 +2669,49 @@ const ProjectAllocation = () => {
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Project Name *</label>
-                    <input
-                      type="text"
-                      value={projectForm.name}
-                      onChange={(e) => setProjectForm(prev => ({ ...prev, name: e.target.value }))}
-                      className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      placeholder="Enter project name"
-                    />
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      {projectForm.projectCategory === 'Non-Product' ? 'Internal Activity Name *' : 'Project Name *'}
+                    </label>
+                    {projectForm.projectCategory === 'Non-Product' ? (
+                      <div className="space-y-2">
+                        <select
+                          value={NON_PRODUCT_ACTIVITIES.includes(projectForm.name) ? projectForm.name : 'Others'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === 'Others') {
+                              setProjectForm(prev => ({ ...prev, name: '' }));
+                            } else {
+                              setProjectForm(prev => ({ ...prev, name: val }));
+                            }
+                          }}
+                          className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white font-medium text-gray-800"
+                        >
+                          {NON_PRODUCT_ACTIVITIES.map(act => (
+                            <option key={act} value={act}>{act}</option>
+                          ))}
+                          <option value="Others">Others (Manual Entry)</option>
+                        </select>
+                        {(!NON_PRODUCT_ACTIVITIES.includes(projectForm.name) || projectForm.name === '') && (
+                          <input
+                            type="text"
+                            value={projectForm.name}
+                            onChange={(e) => setProjectForm(prev => ({ ...prev, name: e.target.value }))}
+                            className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            placeholder="Enter manual internal activity name"
+                            required
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={projectForm.name}
+                        onChange={(e) => setProjectForm(prev => ({ ...prev, name: e.target.value }))}
+                        className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        placeholder="Enter project name"
+                        required
+                      />
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">
@@ -1950,72 +2768,140 @@ const ProjectAllocation = () => {
 
                 <div className="p-6 space-y-4">
                   <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Project Category</label>
+                    <select
+                      value={allocationForm.projectCategory || 'All'}
+                      onChange={(e) => {
+                        const cat = e.target.value;
+                        setAllocationForm(prev => ({
+                          ...prev,
+                          projectCategory: cat,
+                          projectId: '',
+                          projectName: ''
+                        }));
+                      }}
+                      className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white font-medium text-gray-800"
+                    >
+                      <option value="All">All Categories (Product & Non-Product)</option>
+                      <option value="Product">Product Only</option>
+                      <option value="Non-Product">Non-Product Only</option>
+                    </select>
+                  </div>
+
+                  <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">Project Name *</label>
                     <SearchableSelect
                       value={allocationForm.projectId}
                       placeholder="Select Project"
-                      options={getActiveProjectsSorted().map(project => ({
-                        value: project._id || project.id,
-                        label: `${project.name} (${project.code}) - ${project.division}`,
-                        searchText: `${project.name} ${project.code} ${project.division}`
-                      }))}
+                      options={getActiveProjectsSorted()
+                        .filter(project => {
+                          if (!allocationForm.projectCategory || allocationForm.projectCategory === 'All') return true;
+                          return String(project.projectCategory || 'Product').trim().toLowerCase() === String(allocationForm.projectCategory).trim().toLowerCase();
+                        })
+                        .map(project => ({
+                          value: project._id || project.id,
+                          label: `${project.name} (${project.code}) - [${project.projectCategory || 'Product'}] - ${project.division}`,
+                          searchText: `${project.name} ${project.code} ${project.projectCategory || 'Product'} ${project.division}`
+                        }))
+                      }
                       onChange={(projectId) => {
                         const selectedProject = projects.find(p => String(p._id || p.id) === String(projectId));
                         setAllocationForm(prev => ({
                           ...prev,
                           projectId,
                           projectName: selectedProject?.name || '',
+                          projectCategory: selectedProject?.projectCategory || prev.projectCategory || 'All',
+                          division: selectedProject?.division || prev.division || 'All'
                         }));
                       }}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Employee Name *</label>
-                    <div className="flex gap-2">
-                      <div className="flex-1">
-                        <SearchableSelect
-                          value={allocationForm.employeeId}
-                          placeholder="Select Employee"
-                          options={getAllEmployeesSorted().map(employee => ({
-                            value: employee.employeeId,
-                            label: `${employee.name}${employee.employeeId ? ` (${employee.employeeId})` : ''}`,
-                            searchText: `${employee.name} ${employee.employeeId || ''}`
-                          }))}
-                          onChange={(employeeId) => handleEmployeeSelect(employeeId)}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={addEmployeeToList}
-                        className="px-4 py-2 bg-[#262760] text-white rounded-lg hover:bg-[#1f204d] text-sm"
-                        disabled={!allocationForm.employeeId}
-                      >
-                        Add
-                      </button>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Division</label>
+                    <select
+                      value={allocationForm.division || 'All'}
+                      onChange={(e) => {
+                        const div = e.target.value;
+                        setAllocationForm(prev => ({
+                          ...prev,
+                          division: div
+                        }));
+                      }}
+                      className="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white font-medium text-gray-800"
+                    >
+                      {getModalDivisionOptions().map(div => (
+                        <option key={div} value={div}>{div === 'All' ? 'All Divisions' : div}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-2">
+                      <label className="block text-sm font-medium text-gray-700">Employee Name *</label>
+                      {allocationForm.division && allocationForm.division !== 'All' && (
+                        <span className="text-xs text-blue-600 font-medium">
+                          Filtered by {allocationForm.division} ({getEmployeesByDivision(allocationForm.division).length} available)
+                        </span>
+                      )}
                     </div>
+                    <MultiSelectEmployeeChecklist
+                      employees={getEmployeesByDivision(allocationForm.division)}
+                      selectedEmployeeIds={allocationForm.employeeIds}
+                      onToggleEmployee={(code) => {
+                        setAllocationForm(prev => {
+                          const current = prev.employeeIds || [];
+                          const exists = current.includes(code);
+                          const nextIds = exists ? current.filter(c => c !== code) : [...current, code];
+                          const firstEmp = employees.find(e => e.employeeId === (nextIds[0] || ''));
+                          return {
+                            ...prev,
+                            employeeIds: nextIds,
+                            employeeId: firstEmp ? firstEmp.employeeId : '',
+                            employeeName: firstEmp ? firstEmp.name : ''
+                          };
+                        });
+                      }}
+                      onSetEmployeeIds={(nextIds) => {
+                        setAllocationForm(prev => {
+                          const firstEmp = employees.find(e => e.employeeId === (nextIds[0] || ''));
+                          return {
+                            ...prev,
+                            employeeIds: nextIds,
+                            employeeId: firstEmp ? firstEmp.employeeId : '',
+                            employeeName: firstEmp ? firstEmp.name : ''
+                          };
+                        });
+                      }}
+                      placeholder="Select Employee(s)"
+                    />
+
                     {allocationForm.employeeIds.length > 0 && (
-                      <div className="mt-3 space-y-2">
-                        {allocationForm.employeeIds.map(code => {
-                          const emp = employees.find(e => e.employeeId === code);
-                          return (
-                            <div
-                              key={code}
-                              className="flex items-center justify-between px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg"
-                            >
-                              <span className="text-sm text-gray-700">
-                                {(emp && emp.name) || 'Employee'} {code ? `(${code})` : ''}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => removeEmployeeFromList(code)}
-                                className="text-xs text-red-600 hover:text-red-800"
+                      <div className="mt-3 max-h-36 overflow-y-auto space-y-1.5 p-2 bg-gray-50 border border-gray-200 rounded-lg">
+                        <div className="text-xs font-semibold text-gray-500 mb-1">
+                          Selected Employees ({allocationForm.employeeIds.length}):
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {allocationForm.employeeIds.map(code => {
+                            const emp = employees.find(e => e.employeeId === code);
+                            return (
+                              <span
+                                key={code}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200 shadow-xs"
                               >
-                                Remove
-                              </button>
-                            </div>
-                          );
-                        })}
+                                <span>{(emp && emp.name) || 'Employee'} {code ? `(${code})` : ''}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeEmployeeFromList(code)}
+                                  className="text-blue-600 hover:text-red-600 font-bold ml-1 text-sm focus:outline-none"
+                                  title="Remove"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                   </div>

@@ -3,6 +3,9 @@ const router = express.Router();
 const ExitFormality = require('../models/ExitFormality');
 const Employee = require('../models/Employee');
 const Notification = require('../models/Notification');
+const AssetAllocation = require('../models/AssetAllocation');
+const AssetHandover = require('../models/AssetHandover');
+const ExitClearance = require('../models/ExitClearance');
 const auth = require('../middleware/auth');
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
@@ -20,7 +23,7 @@ router.get('/', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find(query)
-        .populate('employeeId', 'employeeId')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -41,7 +44,7 @@ router.get('/pending', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find({ status: { $in: statuses } })
-        .populate('employeeId', 'employeeId')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -61,7 +64,7 @@ router.get('/completed', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find({ status: 'completed' })
-        .populate('employeeId', 'employeeId')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -81,7 +84,7 @@ router.get('/drafts', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find({ status: 'draft' })
-        .populate('employeeId', 'employeeId')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -97,7 +100,10 @@ router.get('/me', auth, async (req, res) => {
   try {
     const employeeData = await Employee.findOne({ employeeId: req.user.employeeId }) || await Employee.findOne({ email: req.user.email });
     if (!employeeData) return res.json({ success: true, data: [] });
-    const items = await ExitFormality.find({ employeeId: employeeData._id }).sort({ createdAt: -1 }).lean();
+    const items = await ExitFormality.find({ employeeId: employeeData._id })
+      .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+      .sort({ createdAt: -1 })
+      .lean();
     res.json({ success: true, data: items });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -106,7 +112,9 @@ router.get('/me', auth, async (req, res) => {
 
 router.get('/:id', auth, async (req, res) => {
   try {
-    const item = await ExitFormality.findById(req.params.id).lean();
+    const item = await ExitFormality.findById(req.params.id)
+      .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+      .lean();
     if (!item) return res.status(404).json({ success: false, error: 'Not found' });
     res.json({ success: true, data: item });
   } catch (error) {
@@ -200,6 +208,83 @@ router.post('/:id/submit', auth, async (req, res) => {
     item.submittedDate = new Date();
     item.currentStage = 'hr_review';
     await item.save();
+
+    // Auto-create ExitClearance record for the employee with default ID Card
+    try {
+      const emp = await Employee.findById(item.employeeId);
+      const empCode = emp ? emp.employeeId : (req.user ? req.user.employeeId : '');
+
+      let existingClearance = await ExitClearance.findOne({ exitRequestId: item._id });
+
+      if (!existingClearance) {
+        const clearanceCount = await ExitClearance.countDocuments();
+        const clearanceId = `CLR-${String(clearanceCount + 1).padStart(4, '0')}`;
+
+        // 1. Default ID Card item that every employee must return
+        const assignedAssets = [
+          {
+            assetId: 'ID CARD',
+            category: 'ID Card',
+            brandName: 'Company ID Card',
+            version: 'Physical Card',
+            serialNumber: 'N/A',
+            allocationDate: item.submittedDate ? new Date(item.submittedDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+            currentStatus: 'Assigned',
+            returned: false,
+            condition: 'Good',
+            remarks: 'Default requirement'
+          }
+        ];
+
+        // 2. Fetch active allocations and append them if they exist
+        const activeAllocations = await AssetAllocation.find({
+          $or: [
+            { employeeCode: empCode },
+            { assignedToId: empCode },
+            { employeeName: item.employeeName }
+          ],
+          status: 'Assigned'
+        }).populate('asset');
+
+        if (activeAllocations && activeAllocations.length > 0) {
+          activeAllocations.forEach(alloc => {
+            assignedAssets.push({
+              assetId: alloc.assetId,
+              category: alloc.category || (alloc.asset && alloc.asset.category) || 'Asset',
+              brandName: alloc.brandName || (alloc.asset && alloc.asset.brandName) || '',
+              version: alloc.version || (alloc.asset && alloc.asset.version) || '',
+              serialNumber: (alloc.asset && alloc.asset.serialNumber) || alloc.serialNumber || 'N/A',
+              allocationDate: alloc.allocatedDate || '',
+              currentStatus: 'Assigned',
+              returned: false,
+              condition: (alloc.asset && alloc.asset.condition) || 'Good',
+              remarks: ''
+            });
+          });
+        }
+
+        const newClearance = new ExitClearance({
+          clearanceId,
+          exitRequestId: item._id,
+          exitRequestNumber: item.applicationNo || `EXT-${item._id.toString().slice(-4).toUpperCase()}`,
+          employeeId: empCode || (activeAllocations.length > 0 ? activeAllocations[0].employeeCode : item.employeeId || ''),
+          employeeCode: empCode || (activeAllocations.length > 0 ? activeAllocations[0].employeeCode : ''),
+          employeeName: item.employeeName || (emp ? emp.name : ''),
+          department: item.division || (emp ? emp.department : '') || 'SDS',
+          designation: (emp && emp.designation) || item.position || '',
+          email: (emp && (emp.officialEmail || emp.email)) || item.employeeEmail || '',
+          applicationDate: item.submittedDate ? new Date(item.submittedDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+          proposedLastWorkingDay: item.proposedLastWorkingDay ? new Date(item.proposedLastWorkingDay).toISOString().split('T')[0] : '',
+          assignedAssets,
+          status: 'Pending'
+        });
+
+        await newClearance.save();
+      }
+    } catch (errClear) {
+      console.error('Error creating Exit Clearance for exit submission:', errClear);
+    }
+
     try {
       const admins = await require('../models/User').find({ role: 'admin' }).select('_id');
       for (const admin of admins) {

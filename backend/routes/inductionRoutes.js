@@ -494,7 +494,7 @@ router.get('/progress/all', auth, async (req, res) => {
       await InductionProgress.insertMany(missingProgress);
     }
 
-    const allRecords = await InductionProgress.find().populate('userId', 'name email employeeId').sort({ updatedAt: -1 }).lean();
+    const allRecords = await InductionProgress.find().sort({ updatedAt: -1 }).lean();
 
     // Map each progress record to their dateOfJoining, status, location and division from Employee model
     const employeeIds = allRecords.map(r => r.employeeId).filter(Boolean);

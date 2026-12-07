@@ -9,6 +9,7 @@ const Timesheet = require('../models/Timesheet');
 const User = require('../models/User');
 const Team = require('../models/Team');
 const Notification = require('../models/Notification');
+const notificationService = require('../services/notificationService');
 const nodemailer = require('nodemailer');
 const jwt = require('jsonwebtoken');
 const { monthsBetween, calcBalanceForEmployee, mergeBalances, runMonthlyAllocation, recordTransaction, calculateLeaveSplit, getPendingDeductions, applyLeaveDeduction, applyLeaveToLedger, reverseLeaveFromLedger, getEmployeeCurrentBalances } = require('../services/leaveService');
@@ -19,6 +20,7 @@ const LeaveLedger = require('../models/LeaveLedger');
 const LeaveAllocationLog = require('../models/LeaveAllocationLog');
 const multer = require('multer');
 const { validateLeaveApply } = require('../middleware/validation');
+const { isExcludedFromLeave, getLeaveExclusionMongoFilter } = require('../config/payrollLeaveExclusions');
 
 const router = express.Router();
 
@@ -34,8 +36,14 @@ function toUtcDayRange(dateInput) {
   return { start, end };
 }
 
+function isDasSoftwareDivision(div) {
+  if (!div) return false;
+  const clean = String(div).replace(/[\s()_-]/g, '').toLowerCase();
+  return clean === 'dassoftware' || clean === 'das' || clean.includes('das');
+}
+
 function normalizeLeaveType(value) {
-  return String(value || '').trim().toUpperCase().replace(/\s+/g, '_');
+  return String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
 }
 
 async function getTeamManagementAssignmentSets(userEmployeeId) {
@@ -57,19 +65,60 @@ async function getTeamManagementAssignmentSets(userEmployeeId) {
     }
   }
 
+  // Also include direct reports where user is appraiser, reviewer, or reporting manager
+  if (userEmployeeId) {
+    try {
+      const userEmp = await Employee.findOne({ employeeId: userEmployeeId }).select('name').lean();
+      const query = {
+        $or: [
+          { reportingManagerId: userEmployeeId },
+          { leaderEmployeeId: userEmployeeId }
+        ]
+      };
+      if (userEmp?.name) {
+        query.$or.push({ appraiser: userEmp.name });
+        query.$or.push({ reviewer: userEmp.name });
+      }
+      const directReports = await Employee.find(query).select('employeeId').lean();
+      for (const dr of directReports) {
+        if (dr.employeeId) {
+          mine.add(dr.employeeId);
+          allAssigned.add(dr.employeeId);
+        }
+      }
+    } catch (e) {
+      console.error('Error fetching direct reports for assignment sets:', e);
+    }
+  }
+
   return {
     allAssignedMemberIds: Array.from(allAssigned),
     myAssignedMemberIds: Array.from(mine)
   };
 }
 
+async function isUserDeliveryManager(reqUser) {
+  if (!reqUser) return false;
+  const role = String(reqUser.role || '').toLowerCase();
+  if (role === 'deliverymanager' || role === 'delivery_manager') return true;
+  let designation = String(reqUser.designation || '').toLowerCase();
+  if (designation.includes('delivery manager')) return true;
+  if (reqUser.employeeId) {
+    const emp = await Employee.findOne({ employeeId: reqUser.employeeId }).select('designation').lean();
+    if (emp && String(emp.designation || '').toLowerCase().includes('delivery manager')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const mailer = nodemailer.createTransport({
-  host: process.env.EMAIL_HOST,
-  port: Number(process.env.EMAIL_PORT) || 465,
-  secure: (Number(process.env.EMAIL_PORT) || 465) === 465,
+  host: process.env.SMTP_HOST || process.env.EMAIL_HOST,
+  port: Number(process.env.SMTP_PORT || process.env.EMAIL_PORT) || 465,
+  secure: Number(process.env.SMTP_PORT || process.env.EMAIL_PORT || 465) === 465,
   auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS
+    user: process.env.SMTP_USER || process.env.EMAIL_USER,
+    pass: process.env.SMTP_PASS || process.env.EMAIL_PASS
   }
 });
 
@@ -156,7 +205,7 @@ async function sendLeaveSubmissionEmail(createdDoc, user, employeeProfile) {
     const hrRecipients = await getHrRecipients(employeeProfile || {});
     const recipients = Array.from(new Set([...(pmRecipients || []), ...(hrRecipients || [])]));
     if (!recipients.length) return { success: false, error: 'No recipients' };
-    const from = process.env.EMAIL_USER;
+    const from = process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER;
     const subject = `Leave Request Submitted: ${createdDoc.employeeName} (${employeeProfile?.division || '-'})`;
     const start = new Date(createdDoc.startDate).toISOString().split('T')[0];
     const end = new Date(createdDoc.endDate).toISOString().split('T')[0];
@@ -213,7 +262,7 @@ async function sendLeaveStatusEmail(updatedDoc) {
   try {
     const to = await getEmployeeEmailForLeave(updatedDoc);
     if (!to) return { success: false, error: 'No employee email' };
-    const from = process.env.EMAIL_USER;
+    const from = process.env.SMTP_FROM || process.env.SMTP_USER || process.env.EMAIL_USER;
     const status = updatedDoc.status;
     const subject = `Leave ${status}: ${updatedDoc.employeeName}`;
     const start = new Date(updatedDoc.startDate).toISOString().split('T')[0];
@@ -356,14 +405,20 @@ async function syncTimesheetWithLeave(leaveApp) {
     console.log(`Processing date: ${loopDate.toISOString()}, dayIndex: ${dayIndex}`);
 
     if (dayIndex >= 0 && dayIndex <= 6) {
-      const taskName = `Leave Approved (${leaveApp.leaveType})`;
-      let leaveEntry = timesheet.entries.find(e => e.project === 'Leave' && e.task === taskName);
+      const isCompOff = String(leaveApp.leaveType || '').toUpperCase() === 'COMP_OFF' || 
+                        String(leaveApp.leaveType || '').toLowerCase() === 'comp-off';
+      const projectName = isCompOff ? 'Comp-Off Leave' : 'Leave';
+      const taskName = isCompOff ? 'Comp-Off Leave' : `Leave Approved (${leaveApp.leaveType})`;
+      let leaveEntry = timesheet.entries.find(e => 
+        (e.project === projectName || (isCompOff && (e.project === 'Comp-Off Leave' || e.project === 'Leave'))) && 
+        (e.task === taskName || (isCompOff && (e.task === 'Comp-Off Leave' || (e.task || '').includes('COMP_OFF') || (e.task || '').includes('Comp-Off'))))
+      );
 
       if (leaveApp.status === 'Approved') {
         if (!leaveEntry) {
-          console.log("Adding new Leave Approved entry.");
+          console.log(`Adding new ${projectName} entry.`);
           timesheet.entries.push({
-            project: 'Leave',
+            project: projectName,
             task: taskName,
             type: 'leave',
             hours: [0, 0, 0, 0, 0, 0, 0],
@@ -371,7 +426,9 @@ async function syncTimesheetWithLeave(leaveApp) {
           });
           leaveEntry = timesheet.entries[timesheet.entries.length - 1];
         } else {
-          console.log("Updating existing Leave Approved entry.");
+          console.log(`Updating existing ${projectName} entry.`);
+          leaveEntry.project = projectName;
+          leaveEntry.task = taskName;
           leaveEntry.locked = true;
         }
 
@@ -385,7 +442,7 @@ async function syncTimesheetWithLeave(leaveApp) {
 
         // Calculate total leave hours for this day
         const totalLeaveHours = timesheet.entries.reduce((sum, e) => {
-          if (e.type === 'leave' && (e.task || '').startsWith('Leave Approved')) {
+          if (e.type === 'leave' && ((e.task || '').startsWith('Leave Approved') || (e.task || '').startsWith('Comp-Off') || e.project === 'Comp-Off Leave')) {
             return sum + (Number(e.hours[dayIndex]) || 0);
           }
           return sum;
@@ -412,7 +469,7 @@ async function syncTimesheetWithLeave(leaveApp) {
 
           // Unlock project entries for this day if no longer fully covered by leave
           const totalLeaveHours = timesheet.entries.reduce((sum, e) => {
-            if (e.type === 'leave' && (e.task || '').startsWith('Leave Approved')) {
+            if (e.type === 'leave' && ((e.task || '').startsWith('Leave Approved') || (e.task || '').startsWith('Comp-Off') || e.project === 'Comp-Off Leave')) {
               return sum + (Number(e.hours[dayIndex]) || 0);
             }
             return sum;
@@ -429,7 +486,7 @@ async function syncTimesheetWithLeave(leaveApp) {
           const totalHours = leaveEntry.hours.reduce((a, b) => a + (Number(b) || 0), 0);
           if (totalHours === 0) {
             // Remove the entry if no hours left
-            console.log("Removing empty Leave Approved entry.");
+            console.log(`Removing empty ${projectName} entry.`);
             timesheet.entries.pull(leaveEntry._id);
           }
         }
@@ -481,7 +538,14 @@ router.get('/balance', auth, async (req, res) => {
 
     const calcDate = calculationDate ? new Date(calculationDate) : new Date();
 
-    const filter = { status: 'Active' };
+    if (employeeId && isExcludedFromLeave(employeeId)) {
+      return res.status(403).json({ message: 'Leave management is not applicable for this employee' });
+    }
+
+    const filter = {
+      status: 'Active',
+      ...getLeaveExclusionMongoFilter('employeeId')
+    };
     if (employeeId) filter.employeeId = employeeId;
 
     // Filter employees based on role and permissions
@@ -577,7 +641,8 @@ router.get('/balance', auth, async (req, res) => {
     const result = employees.map(emp => {
       const stored = storedBalancesMap[emp.employeeId];
       const policy = policyMap[emp.employeeId];
-      const blAlloc = policy && policy.bereavement_leave_enabled ? (Number(policy.monthly_bereavement_allocation) || 0) : 0;
+      const bereavementEnabled = policy ? !!policy.bereavement_leave_enabled : false;
+      const blAlloc = policy && bereavementEnabled ? (Number(policy.monthly_bereavement_allocation) || 0) : 0;
 
       // System calculation fallback or reference
       const systemCalc = calcBalanceForEmployee(emp, usedMap[emp.employeeId] || [], calcDate);
@@ -598,35 +663,26 @@ router.get('/balance', auth, async (req, res) => {
       const plLedger = getLedgerData('PL');
       const blLedger = getLedgerData('BEREAVEMENT');
 
-      const clAlloc = clLedger ? ((clLedger.opening_balance ?? 0) + (clLedger.allocated_leave ?? 0)) : (stored?.balances?.casual?.allocated ?? systemCalc.balances.casual.allocated ?? 0);
-      const clUsed = systemCalc.balances.casual.used ?? 0;
-      
-      const slAlloc = slLedger ? ((slLedger.opening_balance ?? 0) + (slLedger.allocated_leave ?? 0)) : (stored?.balances?.sick?.allocated ?? systemCalc.balances.sick.allocated ?? 0);
-      const slUsed = systemCalc.balances.sick.used ?? 0;
-
-      const plAlloc = plLedger ? ((plLedger.opening_balance ?? 0) + (plLedger.allocated_leave ?? 0)) : (stored?.balances?.privilege?.allocated ?? systemCalc.balances.privilege.allocated ?? 0);
-      const plUsed = systemCalc.balances.privilege.used ?? 0;
-
       const balances = {
         casual: {
-          allocated: clAlloc,
-          used: clUsed,
-          balance: clAlloc - clUsed
+          allocated: clLedger ? ((clLedger.opening_balance ?? 0) + (clLedger.allocated_leave ?? 0)) : (stored?.balances?.casual?.allocated ?? systemCalc.balances.casual.allocated ?? 0),
+          used: clLedger ? (clLedger.used_leave ?? 0) : (stored?.balances?.casual?.used ?? systemCalc.balances.casual.used ?? 0),
+          balance: clLedger ? (clLedger.closing_balance ?? 0) : (stored?.balances?.casual?.balance ?? systemCalc.balances.casual.balance ?? 0)
         },
         sick: {
-          allocated: slAlloc,
-          used: slUsed,
-          balance: slAlloc - slUsed
+          allocated: slLedger ? ((slLedger.opening_balance ?? 0) + (slLedger.allocated_leave ?? 0)) : (stored?.balances?.sick?.allocated ?? systemCalc.balances.sick.allocated ?? 0),
+          used: slLedger ? (slLedger.used_leave ?? 0) : (stored?.balances?.sick?.used ?? systemCalc.balances.sick.used ?? 0),
+          balance: slLedger ? (slLedger.closing_balance ?? 0) : (stored?.balances?.sick?.balance ?? systemCalc.balances.sick.balance ?? 0)
         },
         privilege: {
-          allocated: plAlloc,
-          used: plUsed,
-          balance: plAlloc - plUsed
+          allocated: plLedger ? ((plLedger.opening_balance ?? 0) + (plLedger.allocated_leave ?? 0)) : (stored?.balances?.privilege?.allocated ?? systemCalc.balances.privilege.allocated ?? 0),
+          used: plLedger ? (plLedger.used_leave ?? 0) : (stored?.balances?.privilege?.used ?? systemCalc.balances.privilege.used ?? 0),
+          balance: plLedger ? (plLedger.closing_balance ?? 0) : (stored?.balances?.privilege?.balance ?? systemCalc.balances.privilege.balance ?? 0)
         },
         bereavement: {
           allocated: blAlloc,
-          used: systemCalc.balances.bereavement?.used ?? 0,
-          balance: Math.max(0, blAlloc - (Number(systemCalc.balances.bereavement?.used) || 0))
+          used: blLedger ? (blLedger.used_leave ?? 0) : (systemCalc.balances.bereavement?.used ?? 0),
+          balance: !bereavementEnabled ? 0 : (blLedger && (blLedger.allocated_leave ?? 0) > 0 ? (blLedger.closing_balance ?? 0) : Math.max(0, blAlloc - (blLedger ? (blLedger.used_leave ?? 0) : (systemCalc.balances.bereavement?.used ?? 0))))
         }
       };
 
@@ -659,6 +715,9 @@ router.put('/balance/save', auth, async (req, res) => {
     const { employeeId, balances: manualBalances } = req.body || {};
     if (!employeeId) {
       return res.status(400).json({ error: 'employeeId is required' });
+    }
+    if (isExcludedFromLeave(employeeId)) {
+      return res.status(400).json({ error: 'Leave balance management is not applicable for this employee.' });
     }
     const emp = await Employee.findOne({ employeeId }).lean();
     if (!emp) {
@@ -785,8 +844,10 @@ router.post('/balance/sync-all', auth, async (req, res) => {
       return res.status(403).json({ message: 'Access denied' });
     }
 
-    const employees = await Employee.find({}).lean();
-    const empIds = employees.map(e => e.employeeId).filter(Boolean);
+    const employees = await Employee.find({ ...getLeaveExclusionMongoFilter('employeeId') }).lean();
+    const empIds = employees
+      .map(e => e.employeeId)
+      .filter(id => id && !isExcludedFromLeave(id));
 
     // Get all approvals
     const approvals = await LeaveApplication.find({
@@ -936,14 +997,28 @@ router.get('/allocation-history', auth, async (req, res) => {
 // Get split preview for a leave application
 router.get('/preview-split', auth, async (req, res) => {
   try {
-    const { days, employeeId, leaveType, excludeLeaveId } = req.query;
-    const requestedDays = parseFloat(days);
+    const { days, employeeId, leaveType, excludeLeaveId, startDate, endDate, dayType } = req.query;
+
+    if (normalizeLeaveType(leaveType) === 'COMP_OFF') {
+      const split = { clUsed: 0, slUsed: 0, plUsed: 0, blUsed: 0, negativePL: 0, lopDays: 0, remainingBalance: 0 };
+      return res.json({ success: true, data: split, ...split });
+    }
+
+    let requestedDays = parseFloat(days);
+    if (isNaN(requestedDays) || requestedDays <= 0) {
+      if (startDate && endDate) {
+        requestedDays = countWorkingDays(startDate, endDate, dayType || 'Full Day');
+      }
+    }
     if (isNaN(requestedDays) || requestedDays <= 0) {
       return res.status(400).json({ error: 'Invalid days' });
     }
 
     const targetId = employeeId || req.user.employeeId;
     if (!targetId) return res.status(400).json({ error: 'Employee ID required' });
+    if (isExcludedFromLeave(targetId)) {
+      return res.status(400).json({ error: 'Leave processing is not applicable for this employee' });
+    }
 
     const role = String(req.user.role || '').toLowerCase();
     const isAdmin = role === 'admin' || role === 'director' || role === 'manager';
@@ -974,19 +1049,22 @@ router.get('/preview-split', auth, async (req, res) => {
     const availableBalances = {
       casual: { balance: (balances.casual?.balance || 0) - (pending?.CL || 0) },
       sick: { balance: (balances.sick?.balance || 0) - (pending?.SL || 0) },
-      privilege: { balance: (balances.privilege?.balance || 0) - (pending?.PL || 0) }
+      privilege: { balance: (balances.privilege?.balance || 0) - (pending?.PL || 0) },
+      bereavement: { balance: (balances.bereavement?.balance || 0) - (pending?.BEREAVEMENT || 0) }
     };
 
     const split = calculateLeaveSplit(requestedDays, availableBalances, leaveType || null);
-    res.json(split);
+    res.json({ success: true, data: split, ...split });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Leave balance for the current logged-in user (employees)
 router.get('/my-balance', auth, async (req, res) => {
   try {
+    if (isExcludedFromLeave(req.user?.employeeId)) {
+      return res.status(403).json({ message: 'Leave management is not applicable for this employee' });
+    }
     // Resolve employee record for current user
     const user = req.user || {};
     let emp = null;
@@ -1031,7 +1109,7 @@ router.get('/my-balance', auth, async (req, res) => {
     if (emp && emp.employeeId) {
       const policy = await EmployeeLeavePolicy.findOne({ employeeId: emp.employeeId }).lean();
       bereavementEnabled = policy ? !!policy.bereavement_leave_enabled : false;
-      bereavementAllocation = policy ? (policy.monthly_bereavement_allocation || 0) : 0;
+      bereavementAllocation = policy && bereavementEnabled ? (policy.monthly_bereavement_allocation || 0) : 0;
     }
 
     // Check for stored balance
@@ -1094,7 +1172,7 @@ router.get('/my-balance', auth, async (req, res) => {
         bereavement: {
           allocated: bereavementAllocation,
           used: blLedger ? (blLedger.used_leave ?? 0) : (systemCalc.balances.bereavement?.used ?? 0),
-          balance: blLedger ? (blLedger.closing_balance ?? 0) : Math.max(0, bereavementAllocation - (Number(systemCalc.balances.bereavement?.used) || 0))
+          balance: !bereavementEnabled ? 0 : (blLedger && (blLedger.allocated_leave ?? 0) > 0 ? (blLedger.closing_balance ?? 0) : Math.max(0, bereavementAllocation - (blLedger ? (blLedger.used_leave ?? 0) : (systemCalc.balances.bereavement?.used ?? 0))))
         }
       };
 
@@ -1122,20 +1200,26 @@ router.get('/my-balance', auth, async (req, res) => {
 // Admin: list leave applications with filters
 router.get('/', auth, async (req, res) => {
   try {
-    const { startDate, endDate, employeeId, status, leaveType } = req.query;
-    const filter = {};
+    const { startDate, endDate, employeeId, status, leaveType, reportingManager } = req.query;
+    if (employeeId && isExcludedFromLeave(employeeId)) {
+      return res.json([]);
+    }
+    const filter = {
+      ...getLeaveExclusionMongoFilter('employeeId')
+    };
     if (employeeId) filter.employeeId = employeeId;
     if (status && status !== 'all') filter.status = status;
     if (leaveType && leaveType !== 'all') filter.leaveType = leaveType;
 
+    const isDM = await isUserDeliveryManager(req.user);
     const role = String(req.user.role || '').toLowerCase();
     const isAdmin = role === 'admin' || role === 'director' || role === 'manager';
     const isPM = role === 'projectmanager' || role === 'project_manager' || role === 'teamlead' || role === 'reporting_manager';
     const isHR = hasPermission(req.user, 'leave_view') || hasPermission(req.user, 'leave_summary') || hasPermission(req.user, 'leave_manage') || role === 'hr';
 
-    // Allow if HR/Admin, Manager/PM, or if employee is viewing own leaves
+    // Allow if HR/Admin, Manager/PM, Delivery Manager, or if employee is viewing own leaves
     const isSelf = employeeId && req.user.employeeId === employeeId;
-    const isAllowed = isAdmin || isPM || isHR || isSelf;
+    const isAllowed = isAdmin || isPM || isHR || isDM || isSelf;
 
     if (!isAllowed) {
       return res.status(403).json({ message: 'Access denied' });
@@ -1143,7 +1227,22 @@ router.get('/', auth, async (req, res) => {
 
     // Filter applications based on hierarchy
     if (!isAdmin && role !== 'hr') {
-      if (isPM) {
+      if (isDM) {
+        // Delivery Manager has view access to all leaves for employees in SDS and TEKLA divisions
+        const sdsTeklaEmps = await Employee.find({ division: /^(SDS|TEKLA)$/i }).select('employeeId').lean();
+        const sdsTeklaIds = sdsTeklaEmps.map(e => e.employeeId).filter(Boolean);
+        const { myAssignedMemberIds } = await getTeamManagementAssignmentSets(req.user.employeeId);
+        const allowedIds = Array.from(new Set([...sdsTeklaIds, ...myAssignedMemberIds, req.user.employeeId]));
+
+        if (employeeId) {
+          if (!allowedIds.includes(employeeId)) {
+            return res.status(403).json({ message: 'Access denied' });
+          }
+          filter.employeeId = employeeId;
+        } else {
+          filter.employeeId = { $in: allowedIds };
+        }
+      } else if (isPM) {
         const { myAssignedMemberIds } = await getTeamManagementAssignmentSets(req.user.employeeId);
         const allowedIds = [...myAssignedMemberIds, req.user.employeeId];
         if (employeeId) {
@@ -1216,7 +1315,33 @@ router.get('/', auth, async (req, res) => {
       });
     }
 
-    const mapped = items.map(i => {
+    let memberToLeaderMap = {};
+    try {
+      const allTeams = await Team.find({}).lean();
+      const leaderEmployeeIds = Array.from(new Set(allTeams.map(t => t.leaderEmployeeId).filter(Boolean)));
+      const leaderEmployees = await Employee.find({ employeeId: { $in: leaderEmployeeIds } }).select('employeeId name').lean();
+      const leaderNameMap = leaderEmployees.reduce((acc, e) => {
+        acc[e.employeeId] = e.name;
+        return acc;
+      }, {});
+
+      for (const t of allTeams) {
+        const leaderName = leaderNameMap[t.leaderEmployeeId] || t.leaderName || t.leaderEmployeeId;
+        const members = Array.isArray(t.members) ? t.members : [];
+        for (const m of members) {
+          if (!m) continue;
+          memberToLeaderMap[m] = {
+            leaderEmployeeId: t.leaderEmployeeId,
+            leaderName: leaderName,
+            reportingManager: leaderName ? `${leaderName} (${t.leaderEmployeeId})` : t.leaderEmployeeId
+          };
+        }
+      }
+    } catch (teamErr) {
+      console.error('Error populating reportingManager in leaves:', teamErr);
+    }
+
+    let mapped = items.map(i => {
       const user = userMap[i.userId?.toString()] || {};
 
       // Try to resolve employee from multiple sources
@@ -1238,14 +1363,50 @@ router.get('/', auth, async (req, res) => {
       // Determine final values
       const effectiveEmployeeId = emp?.employeeId || i.employeeId || user.employeeId || '';
 
+      const leaderInfo = memberToLeaderMap[effectiveEmployeeId];
+      const reportingManagerName = leaderInfo?.leaderName || emp?.appraiser || emp?.reviewer || '';
+      const reportingManagerId = leaderInfo?.leaderEmployeeId || '';
+      let repManager = '—';
+      if (leaderInfo?.reportingManager) {
+        repManager = leaderInfo.reportingManager;
+      } else if (reportingManagerName && reportingManagerId) {
+        repManager = `${reportingManagerName} (${reportingManagerId})`;
+      } else if (reportingManagerName) {
+        repManager = reportingManagerName;
+      } else if (reportingManagerId) {
+        repManager = reportingManagerId;
+      }
+
       return {
         ...i,
         employeeId: effectiveEmployeeId,
         employeeName: i.employeeName || emp?.name || emp?.employeename || user.name || '',
         location: i.location || emp?.location || emp?.branch || '',
-        division: emp?.division || emp?.department || ''
+        division: emp?.division || emp?.department || '',
+        reportingManager: repManager,
+        reportingManagerName: reportingManagerName,
+        reportingManagerId: reportingManagerId
       };
     });
+
+    if (isDM && !employeeId) {
+      // Ensure only SDS and TEKLA division leaves are returned for DM
+      mapped = mapped.filter(item => {
+        const div = String(item.division || '').toUpperCase();
+        return ['SDS', 'TEKLA'].includes(div);
+      });
+    }
+
+    if (reportingManager && reportingManager !== 'All Managers' && reportingManager !== 'all') {
+      const filterVal = String(reportingManager).trim().toLowerCase();
+      mapped = mapped.filter(r => {
+        const rmName = String(r.reportingManagerName || '').toLowerCase();
+        const rmId = String(r.reportingManagerId || '').toLowerCase();
+        const rmFull = String(r.reportingManager || '').toLowerCase();
+        return rmName.includes(filterVal) || rmId.includes(filterVal) || rmFull.includes(filterVal);
+      });
+    }
+
     res.json(mapped);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1255,7 +1416,14 @@ router.get('/', auth, async (req, res) => {
 // Admin: approve/reject leave
 router.put('/:id/status', auth, async (req, res) => {
   try {
-    const roleAllowed = ['admin', 'projectmanager', 'project_manager', 'hr', 'director', 'manager'].includes(req.user.role);
+    const userEmpId = String(req.user?.employeeId || '').trim().toUpperCase();
+    const isViewOnlyAdmin = ['CDE013', 'CDE025'].includes(userEmpId);
+    if (isViewOnlyAdmin) {
+      return res.status(403).json({ message: 'Access denied: View-only access in Leave Summary' });
+    }
+
+    const isDM = await isUserDeliveryManager(req.user);
+    const roleAllowed = ['admin', 'projectmanager', 'project_manager', 'hr', 'director', 'manager', 'deliverymanager', 'delivery_manager'].includes(req.user.role) || isDM;
     const permAllowed = hasPermission(req.user, 'leave_manage');
     if (!roleAllowed && !permAllowed) {
       return res.status(403).json({ message: 'Access denied' });
@@ -1287,23 +1455,20 @@ router.put('/:id/status', auth, async (req, res) => {
 
     const role = String(req.user.role || '').toLowerCase();
     const isHR = hasPermission(req.user, 'leave_manage') || role === 'hr';
-    const isSuperAdmin = role === 'admin' || role === 'director' || role === 'manager';
+    const isSuperAdmin = role === 'admin';
+    const isTeamLeaderOrManager = ['director', 'manager', 'projectmanager', 'project_manager', 'teamlead', 'reporting_manager'].includes(role) || isDM;
 
-    if (!isSuperAdmin && role !== 'hr') {
-      // Must be a manager / PM
-      const isPM = role === 'projectmanager' || role === 'project_manager' || role === 'teamlead' || role === 'reporting_manager';
-      if (!isPM) {
-        return res.status(403).json({ message: 'Access denied' });
-      }
-
+    if (isTeamLeaderOrManager) {
       if (targetEmployeeId) {
         const { myAssignedMemberIds } = await getTeamManagementAssignmentSets(req.user.employeeId);
         if (!myAssignedMemberIds.includes(targetEmployeeId)) {
-          return res.status(403).json({ message: 'Access denied' });
+          return res.status(403).json({ message: 'Access denied: You can only approve/reject leaves for employees assigned to your team.' });
         }
       } else {
         return res.status(400).json({ error: 'Cannot validate reporting hierarchy' });
       }
+    } else if (!isSuperAdmin && !isHR) {
+      return res.status(403).json({ message: 'Access denied' });
     }
 
     const updated = await LeaveApplication.findByIdAndUpdate(
@@ -1332,16 +1497,17 @@ router.put('/:id/status', auth, async (req, res) => {
         }
       }
 
-      // Create Notification
+      // Create Notification via notificationService
       try {
         const notifType = status === 'Approved' ? 'LEAVE_APPROVED' : status === 'Rejected' ? 'LEAVE_REJECTED' : 'OTHER';
         if (notifType !== 'OTHER') {
-          await Notification.create({
+          await notificationService.createOrUpdateNotification({
             recipient: existing.userId,
             title: status === 'Approved' ? 'Leave Approved' : 'Leave Rejected',
             message: `Your leave request from ${new Date(updated.startDate).toLocaleDateString()} to ${new Date(updated.endDate).toLocaleDateString()} has been ${status.toLowerCase()}.`,
             type: notifType,
-            isRead: false
+            link: '/leave-applications',
+            relatedId: updated._id
           });
         }
       } catch (err) {
@@ -1380,6 +1546,9 @@ router.get('/locked-days', auth, async (req, res) => {
 
 router.get('/my', auth, async (req, res) => {
   try {
+    if (isExcludedFromLeave(req.user?.employeeId)) {
+      return res.json([]);
+    }
     const items = await LeaveApplication.find({ userId: req.user._id }).sort({ createdAt: -1 }).lean();
     res.json(items);
   } catch (err) {
@@ -1433,15 +1602,46 @@ router.get('/:id/document', auth, async (req, res) => {
 
 router.post('/', auth, checkActiveEmployee, upload.single('supportingDocuments'), validateLeaveApply, async (req, res) => {
   try {
-    const { leaveType, startDate, endDate, dayType, reason, bereavementRelation, regionalHolidayName, totalDays } = req.body;
+    if (isExcludedFromLeave(req.user?.employeeId)) {
+      return res.status(400).json({ error: 'Leave applications are not applicable for this employee.' });
+    }
+    const { leaveType, startDate, endDate, dayType, reason, bereavementRelation, regionalHolidayName, totalDays, workingDate, compensatoryWorkingDate } = req.body;
     
     const normalizedType = normalizeLeaveType(leaveType);
-    const finalLeaveType = normalizedType === REGIONAL_HOLIDAY_TYPE ? REGIONAL_HOLIDAY_TYPE : leaveType;
+    const finalLeaveType = normalizedType === REGIONAL_HOLIDAY_TYPE 
+      ? REGIONAL_HOLIDAY_TYPE 
+      : (normalizedType === 'COMP_OFF' ? 'COMP_OFF' : leaveType);
 
     let finalStartDate = startDate;
     let finalEndDate = endDate;
     let finalDayType = dayType;
     let finalDays = null;
+
+    if (normalizedType === 'COMP_OFF') {
+      const applyingEmp = await Employee.findOne({ employeeId: req.user.employeeId }).select('division department').lean();
+      const empDiv = applyingEmp?.division || applyingEmp?.department || '';
+      if (!isDasSoftwareDivision(empDiv)) {
+        return res.status(403).json({ error: 'Comp-Off is only available for employees in the DAS Software division.' });
+      }
+      const s = new Date(startDate);
+      const e = new Date(endDate);
+      if (!startDate || !endDate || isNaN(s.getTime()) || isNaN(e.getTime()) || s > e) {
+        return res.status(400).json({ error: 'Please select valid start and end dates' });
+      }
+      if (!reason || !reason.trim()) {
+        return res.status(400).json({ error: 'Reason / Compensation Working Details is required for Comp-Off' });
+      }
+      let count = 0;
+      const cur = new Date(s);
+      while (cur <= e) {
+        count++;
+        cur.setDate(cur.getDate() + 1);
+      }
+      if (finalDayType === 'Half Day' && count === 1) {
+        count = 0.5;
+      }
+      finalDays = typeof totalDays === 'number' && totalDays > 0 ? totalDays : count;
+    }
 
     if (normalizedType === REGIONAL_HOLIDAY_TYPE) {
       const start = new Date(startDate);
@@ -1522,16 +1722,26 @@ router.post('/', auth, checkActiveEmployee, upload.single('supportingDocuments')
 
     // NEW: Calculate Leave Split
     const targetEmployeeId = req.user.employeeId || emp?.employeeId || '';
-    let split = { clUsed: 0, slUsed: 0, plUsed: 0, negativePL: 0, lopDays: 0, remainingBalance: 0 };
+    let split = { clUsed: 0, slUsed: 0, plUsed: 0, blUsed: 0, negativePL: 0, lopDays: 0, remainingBalance: 0 };
     
-    if (['CL', 'SL', 'PL'].includes(normalizedType)) {
+    if (['CL', 'SL', 'PL', 'BEREAVEMENT', 'BL'].includes(normalizedType)) {
       const currentBalances = await getEmployeeCurrentBalances(emp || { employeeId: targetEmployeeId }, targetEmployeeId);
       const pending = await getPendingDeductions(targetEmployeeId);
       const availableBalances = {
         casual: { balance: (currentBalances.casual?.balance || 0) - (pending?.CL || 0) },
         sick: { balance: (currentBalances.sick?.balance || 0) - (pending?.SL || 0) },
-        privilege: { balance: (currentBalances.privilege?.balance || 0) - (pending?.PL || 0) }
+        privilege: { balance: (currentBalances.privilege?.balance || 0) - (pending?.PL || 0) },
+        bereavement: { balance: (currentBalances.bereavement?.balance || 0) - (pending?.BEREAVEMENT || 0) }
       };
+
+      if (['BEREAVEMENT', 'BL'].includes(normalizedType)) {
+        if (parseFloat(finalDays) > 2) {
+          return res.status(400).json({ error: 'Bereavement Leave can only be applied for a maximum of 2 days. For additional days, please apply using Casual Leave (CL), Sick Leave (SL), or Privilege Leave (PL).' });
+        }
+        if (parseFloat(finalDays) > (availableBalances.bereavement?.balance || 0)) {
+          return res.status(400).json({ error: `Insufficient Bereavement Leave balance (${availableBalances.bereavement?.balance || 0} days available). For additional days, please apply using CL, SL, or PL.` });
+        }
+      }
 
       split = calculateLeaveSplit(finalDays, availableBalances, finalLeaveType);
     }
@@ -1549,10 +1759,13 @@ router.post('/', auth, checkActiveEmployee, upload.single('supportingDocuments')
       clUsed: split.clUsed,
       slUsed: split.slUsed,
       plUsed: split.plUsed,
+      blUsed: split.blUsed,
       negativePL: split.negativePL,
       lopDays: split.lopDays,
       remainingBalance: split.remainingBalance,
       reason: reason || '',
+      workingDate: workingDate || compensatoryWorkingDate || null,
+      compensatoryWorkingDate: workingDate || compensatoryWorkingDate || null,
       bereavementRelation: bereavementRelation || '',
       regionalHolidayName: normalizedType === REGIONAL_HOLIDAY_TYPE ? (regionalHolidayName || '') : '',
       documentUrl: '',
@@ -1566,29 +1779,32 @@ router.post('/', auth, checkActiveEmployee, upload.single('supportingDocuments')
     //   await sendLeaveSubmissionEmail(created, req.user, emp || {});
     // } catch (_) {}
 
-    // Create Notification
+    // Create Notification via notificationService
     try {
       // 1. Notify Applicant (Employee)
-      await Notification.create({
+      await notificationService.createOrUpdateNotification({
         recipient: req.user._id,
+        sender: req.user._id,
         title: 'Leave Applied',
         message: `Your leave application for ${leaveType} from ${new Date(finalStartDate).toLocaleDateString()} to ${new Date(finalEndDate).toLocaleDateString()} has been submitted.`,
         type: 'LEAVE_APPLY',
-        isRead: false
+        link: '/leave-applications',
+        relatedId: leaveApp._id
       });
 
       // 2. Notify Admins and Reporting Managers
       const recipients = await getAdminAndPMUserIds(emp);
       for (const recipientId of recipients) {
-        // Avoid sending duplicate if admin is also the applicant
         if (recipientId === req.user._id.toString()) continue;
 
-        await Notification.create({
+        await notificationService.createOrUpdateNotification({
           recipient: recipientId,
+          sender: req.user._id,
           title: 'New Leave Request',
           message: `${employeeName} applied for ${leaveType} (${new Date(finalStartDate).toLocaleDateString()} - ${new Date(finalEndDate).toLocaleDateString()}).`,
           type: 'LEAVE_APPLY',
-          isRead: false
+          link: '/leave-applications',
+          relatedId: leaveApp._id
         });
       }
     } catch (err) {
@@ -1596,7 +1812,7 @@ router.post('/', auth, checkActiveEmployee, upload.single('supportingDocuments')
     }
 
     const createdSafe = await LeaveApplication.findById(created._id).lean();
-    res.status(201).json(createdSafe);
+    res.status(201).json({ success: true, data: createdSafe, ...createdSafe });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -1648,17 +1864,18 @@ router.get('/email-action', async (req, res) => {
     }
     // try { if (updated) await sendLeaveStatusEmail(updated); } catch (_) {}
 
-    // Create Notification
+    // Create Notification via notificationService
     try {
       if (updated) {
         const notifType = action === 'Approved' ? 'LEAVE_APPROVED' : action === 'Rejected' ? 'LEAVE_REJECTED' : 'OTHER';
         if (notifType !== 'OTHER') {
-          await Notification.create({
+          await notificationService.createOrUpdateNotification({
             recipient: updated.userId,
             title: action === 'Approved' ? 'Leave Approved' : 'Leave Rejected',
             message: `Your leave request from ${new Date(updated.startDate).toLocaleDateString()} to ${new Date(updated.endDate).toLocaleDateString()} has been ${action.toLowerCase()}.`,
             type: notifType,
-            isRead: false
+            link: '/leave-applications',
+            relatedId: updated._id
           });
         }
       }
@@ -1684,7 +1901,7 @@ router.put('/:id', auth, upload.single('supportingDocuments'), async (req, res) 
     if (existing.status !== 'Pending') {
       return res.status(400).json({ error: 'Only Pending applications can be edited' });
     }
-    const { leaveType, startDate, endDate, dayType, reason, bereavementRelation, regionalHolidayName, totalDays } = req.body;
+    const { leaveType, startDate, endDate, dayType, reason, bereavementRelation, regionalHolidayName, totalDays, workingDate, compensatoryWorkingDate } = req.body;
     
     // Check if new file was uploaded
     let documentUrl = existing.documentUrl;
@@ -1701,7 +1918,9 @@ router.put('/:id', auth, upload.single('supportingDocuments'), async (req, res) 
     }
     const nextLeaveTypeRaw = leaveType || existing.leaveType;
     const normalizedType = normalizeLeaveType(nextLeaveTypeRaw);
-    const nextLeaveType = normalizedType === REGIONAL_HOLIDAY_TYPE ? REGIONAL_HOLIDAY_TYPE : nextLeaveTypeRaw;
+    const nextLeaveType = normalizedType === REGIONAL_HOLIDAY_TYPE 
+      ? REGIONAL_HOLIDAY_TYPE 
+      : (normalizedType === 'COMP_OFF' ? 'COMP_OFF' : nextLeaveTypeRaw);
     const nextStartDate = startDate || existing.startDate;
     const nextEndDate = endDate || existing.endDate;
     const nextDayType = dayType || existing.dayType;
@@ -1710,6 +1929,27 @@ router.put('/:id', auth, upload.single('supportingDocuments'), async (req, res) 
     let finalDayType = nextDayType;
     let finalDays = null;
     let finalRegionalHolidayName = '';
+
+    if (normalizedType === 'COMP_OFF') {
+      const applyingEmp = await Employee.findOne({ employeeId: existing.employeeId || req.user.employeeId }).select('division department').lean();
+      const empDiv = applyingEmp?.division || applyingEmp?.department || '';
+      if (!isDasSoftwareDivision(empDiv)) {
+        return res.status(403).json({ error: 'Comp-Off is only available for employees in the DAS Software division.' });
+      }
+      const s = new Date(nextStartDate);
+      const e = new Date(nextEndDate);
+      if (isNaN(s.getTime()) || isNaN(e.getTime()) || s > e) {
+        return res.status(400).json({ error: 'Please select valid start and end dates' });
+      }
+      let count = 0;
+      const cur = new Date(s);
+      while (cur <= e) {
+        count++;
+        cur.setDate(cur.getDate() + 1);
+      }
+      if (finalDayType === 'Half Day' && count === 1) count = 0.5;
+      finalDays = typeof totalDays === 'number' && totalDays > 0 ? totalDays : count;
+    }
 
     if (normalizedType === REGIONAL_HOLIDAY_TYPE) {
       const nextHolidayName = typeof regionalHolidayName === 'string' ? regionalHolidayName : (existing.regionalHolidayName || '');
@@ -1767,20 +2007,32 @@ router.put('/:id', auth, upload.single('supportingDocuments'), async (req, res) 
       clUsed: existing.clUsed || 0, 
       slUsed: existing.slUsed || 0, 
       plUsed: existing.plUsed || 0, 
+      blUsed: existing.blUsed || 0,
       negativePL: existing.negativePL || 0, 
       lopDays: existing.lopDays || 0, 
       remainingBalance: existing.remainingBalance 
     };
     
-    if (['CL', 'SL', 'PL'].includes(normalizedType)) {
+    if (['CL', 'SL', 'PL', 'BEREAVEMENT', 'BL'].includes(normalizedType)) {
       const currentBalances = await getEmployeeCurrentBalances(null, targetEmployeeId);
       
       const pending = await getPendingDeductions(targetEmployeeId, req.params.id);
       const availableBalances = {
-        casual: { balance: (currentBalances.casual?.balance || 0) - pending.CL },
-        sick: { balance: (currentBalances.sick?.balance || 0) - pending.SL },
-        privilege: { balance: (currentBalances.privilege?.balance || 0) - pending.PL }
+        casual: { balance: (currentBalances.casual?.balance || 0) - (pending?.CL || 0) },
+        sick: { balance: (currentBalances.sick?.balance || 0) - (pending?.SL || 0) },
+        privilege: { balance: (currentBalances.privilege?.balance || 0) - (pending?.PL || 0) },
+        bereavement: { balance: (currentBalances.bereavement?.balance || 0) - (pending?.BEREAVEMENT || 0) }
       };
+
+      if (['BEREAVEMENT', 'BL'].includes(normalizedType)) {
+        const daysToCheck = parseFloat(finalDays || existing.totalDays);
+        if (daysToCheck > 2) {
+          return res.status(400).json({ error: 'Bereavement Leave can only be applied for a maximum of 2 days. For additional days, please apply using Casual Leave (CL), Sick Leave (SL), or Privilege Leave (PL).' });
+        }
+        if (daysToCheck > (availableBalances.bereavement?.balance || 0)) {
+          return res.status(400).json({ error: `Insufficient Bereavement Leave balance (${availableBalances.bereavement?.balance || 0} days available). For additional days, please apply using CL, SL, or PL.` });
+        }
+      }
 
       split = calculateLeaveSplit(finalDays || existing.totalDays, availableBalances, nextLeaveType);
     }
@@ -1796,10 +2048,13 @@ router.put('/:id', auth, upload.single('supportingDocuments'), async (req, res) 
         clUsed: split.clUsed,
         slUsed: split.slUsed,
         plUsed: split.plUsed,
+        blUsed: split.blUsed,
         negativePL: split.negativePL,
         lopDays: split.lopDays,
         remainingBalance: split.remainingBalance,
         reason: typeof reason === 'string' ? reason : existing.reason,
+        workingDate: (workingDate || compensatoryWorkingDate) !== undefined ? (workingDate || compensatoryWorkingDate) : existing.workingDate,
+        compensatoryWorkingDate: (workingDate || compensatoryWorkingDate) !== undefined ? (workingDate || compensatoryWorkingDate) : existing.compensatoryWorkingDate,
         bereavementRelation: typeof bereavementRelation === 'string' ? bereavementRelation : existing.bereavementRelation,
         regionalHolidayName: normalizedType === REGIONAL_HOLIDAY_TYPE
           ? finalRegionalHolidayName
@@ -1809,25 +2064,36 @@ router.put('/:id', auth, upload.single('supportingDocuments'), async (req, res) 
       },
       { new: true }
     );
-    res.json(updated);
+    res.json({ success: true, data: updated, ...updated.toObject() });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
 });
 
-// Delete own leave application (only when Pending)
+// Delete leave application (only when Pending)
 router.delete('/:id', auth, async (req, res) => {
   try {
     const existing = await LeaveApplication.findById(req.params.id).lean();
     if (!existing) return res.status(404).json({ error: 'Leave application not found' });
-    if (String(existing.userId) !== String(req.user._id)) {
+    
+    const isUserOwner = existing.userId && String(existing.userId) === String(req.user._id);
+    const isEmpOwner = existing.employeeId && req.user.employeeId && String(existing.employeeId) === String(req.user.employeeId);
+    const role = String(req.user.role || '').toLowerCase();
+    const isAdminOrHr = ['admin', 'hr', 'director', 'manager'].includes(role) || hasPermission(req.user, 'leave_manage');
+
+    if (!isUserOwner && !isEmpOwner && !isAdminOrHr) {
       return res.status(403).json({ error: 'Not allowed to delete this application' });
     }
     if (existing.status !== 'Pending') {
       return res.status(400).json({ error: 'Only Pending applications can be deleted' });
     }
     await LeaveApplication.findByIdAndDelete(req.params.id);
-    res.json({ success: true });
+    try {
+      if (existing.status === 'Approved') {
+        await syncTimesheetWithLeave({ ...existing, status: 'Rejected' });
+      }
+    } catch (_) { }
+    res.json({ success: true, message: 'Leave application deleted successfully' });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -1865,20 +2131,29 @@ const LEAVE_TYPES_CONFIG = [
     value: 'REGIONAL_HOLIDAY',
     label: 'Regional Holiday',
     alwaysDisplay: true
+  },
+  {
+    value: 'COMP_OFF',
+    label: 'Comp-Off',
+    alwaysDisplay: true
   }
 ];
 
-function getLeaveTypesForPolicy(policy) {
-  const allLeaveTypes = LEAVE_TYPES_CONFIG.map(t => ({
-    value: t.value,
-    label: t.label
-  }));
+function getLeaveTypesForPolicy(policy, isDasSoftware = false) {
+  const allLeaveTypes = LEAVE_TYPES_CONFIG
+    .filter(t => t.value !== 'COMP_OFF' || isDasSoftware)
+    .map(t => ({
+      value: t.value,
+      label: t.label
+    }));
 
   const allowedLeaveTypes = [];
 
   for (const config of LEAVE_TYPES_CONFIG) {
     let allowed = false;
-    if (config.alwaysDisplay) {
+    if (config.value === 'COMP_OFF') {
+      allowed = isDasSoftware;
+    } else if (config.alwaysDisplay) {
       allowed = true;
     } else if (config.allocationField) {
       const val = policy ? policy[config.allocationField] : config.defaultAllocation;
@@ -1938,7 +2213,9 @@ router.get('/policy/:employeeId', auth, async (req, res) => {
       isDefault: true
     };
 
-    const { allLeaveTypes, allowedLeaveTypes } = getLeaveTypesForPolicy(policyObj);
+    const targetEmp = await Employee.findOne({ employeeId: req.params.employeeId }).select('division department').lean();
+    const isDas = isDasSoftwareDivision(targetEmp?.division || targetEmp?.department);
+    const { allLeaveTypes, allowedLeaveTypes } = getLeaveTypesForPolicy(policyObj, isDas);
     res.json({
       ...policyObj,
       allLeaveTypes,
@@ -1995,7 +2272,10 @@ router.put('/policy/:employeeId', auth, async (req, res) => {
     );
 
     // Immediately update current year's LeaveBalance for bereavement so it shows on the UI front table
-    const currentYear = new Date().getFullYear();
+    const currentDate = new Date();
+    const currentYear = currentDate.getFullYear();
+    const currentMonth = currentDate.getMonth() + 1;
+
     const existingBalance = await LeaveBalance.findOne({ employeeId, year: currentYear });
     if (existingBalance) {
       await LeaveBalance.updateOne(
@@ -2007,6 +2287,55 @@ router.put('/policy/:employeeId', auth, async (req, res) => {
           }
         }
       );
+    } else {
+      await LeaveBalance.create({
+        employeeId,
+        year: currentYear,
+        balances: {
+          casual: { allocated: 0, used: 0, balance: 0 },
+          sick: { allocated: 0, used: 0, balance: 0 },
+          privilege: { allocated: 0, used: 0, balance: 0 },
+          bereavement: { allocated: blAlloc, used: 0, balance: blAlloc }
+        }
+      });
+    }
+
+    // Immediately update or create current month's EmployeeLeaveLedger for BEREAVEMENT
+    const blLedger = await EmployeeLeaveLedger.findOne({
+      employee_id: employeeId,
+      year: currentYear,
+      month: currentMonth,
+      leave_type: 'BEREAVEMENT'
+    });
+
+    if (blLedger) {
+      const used = blLedger.used_leave || 0;
+      const newAllocated = blAlloc;
+      const newClosing = Math.max(0, (blLedger.opening_balance || 0) + newAllocated - used);
+      await EmployeeLeaveLedger.updateOne(
+        { _id: blLedger._id },
+        {
+          $set: {
+            allocated_leave: newAllocated,
+            closing_balance: newClosing
+          }
+        }
+      );
+    } else {
+      await EmployeeLeaveLedger.create({
+        employee_id: employeeId,
+        employee_name: emp.name,
+        year: currentYear,
+        month: currentMonth,
+        leave_type: 'BEREAVEMENT',
+        opening_balance: 0,
+        allocated_leave: blAlloc,
+        used_leave: 0,
+        closing_balance: blAlloc,
+        carry_forward: true,
+        lop_days: 0,
+        is_locked: false
+      });
     }
 
     res.json(updated);

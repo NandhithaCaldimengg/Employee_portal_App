@@ -65,6 +65,7 @@ import AssetManagementScreen from '../screens/AssetManagementScreen';
 import TicketDetailsScreen from '../screens/SupportCenter/TicketDetailsScreen';
 import InductionPortalScreen from '../screens/Induction/InductionPortalScreen';
 import InductionAdminScreen from '../screens/Induction/InductionAdminScreen';
+import DocumentTemplatesScreen from '../screens/Documents/DocumentTemplatesScreen';
 
 // Define user type
 export interface User {
@@ -141,6 +142,7 @@ export type RootStackParamList = {
   OfficeHolidays: undefined;
   InductionPortal: undefined;
   InductionAdmin: undefined;
+  DocumentTemplates: undefined;
   [key: string]: undefined | object;
 };
 
@@ -219,6 +221,7 @@ const AppNavigator = () => {
         <Stack.Screen name="AssetManagement" component={AssetManagementScreen} />
         <Stack.Screen name="InductionPortal" component={InductionPortalScreen} />
         <Stack.Screen name="InductionAdmin" component={InductionAdminScreen} />
+        <Stack.Screen name="DocumentTemplates" component={DocumentTemplatesScreen} />
       </Stack.Navigator>
       </NavigationContainer>
     </ResponsiveProvider>

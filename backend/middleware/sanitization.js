@@ -112,14 +112,7 @@ const VALID_LEAVE_TYPES = new Set([
   'earned leave',
   'compensatory leave',
   'half day',
-  'full day',
-  'cl',
-  'sl',
-  'pl',
-  'pf',
-  'regional_holiday',
-  'bereavement',
-  'regional holiday'
+  'full day'
 ]);
 
 /**
@@ -149,9 +142,8 @@ function sanitizeValue(val, keyName = '') {
     // Remove dangerous inline javascript or event handlers
     cleaned = cleaned.replace(/javascript:/gi, '');
     cleaned = cleaned.replace(/\b(onerror|onload|onclick|onmouseover|onfocus|onblur)=/gi, '');
-    cleaned = cleaned.replace(/<(iframe|object|embed|link|meta)\b[^>]*>/gi, '');
-
-    return cleaned;
+    cleaned = cleaned.replace(/<\/?(iframe|object|embed|link|meta)\b[^>]*>/gi, '');
+    return cleaned.trim();
   }
 
   if (Array.isArray(val)) {
@@ -190,8 +182,8 @@ function globalSanitizationAndSecurity(req, res, next) {
     if (['POST', 'PUT', 'PATCH'].includes(method)) {
       const isMultipart = contentType.toLowerCase().includes('multipart/form-data');
       const isUploadRoute = path.includes('/uploads') || path.includes('/upload') || path.includes('/callback');
-      // Action paths and detail paths are allowed to have empty bodies (e.g. /approve, /reject, /lock, /sync, /payment, or paths with ID parameters)
-      const isActionOrDetail = /\/(approve|reject|lock|sync|submit|cancel|payment|release|open|credit|generate|run)\b/i.test(path) ||
+      // Action paths and detail paths are allowed to have empty bodies (e.g. /approve, /reject, /lock, /sync, /payment, /read, /read-all, or paths with ID parameters)
+      const isActionOrDetail = /\/(approve|reject|lock|sync|submit|cancel|payment|release|open|credit|generate|run|read|read-all|read-all-notifications)\b/i.test(path) ||
                                /\/[a-fA-F0-9]{24}\b/.test(path);
       if (!isMultipart && !isUploadRoute && !isActionOrDetail) {
         if (req.body && typeof req.body === 'object' && Object.keys(req.body).length === 0) {

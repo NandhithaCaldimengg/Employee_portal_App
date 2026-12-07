@@ -1136,7 +1136,7 @@ const LeaveSummaryScreen = () => {
             <FlatList
               data={filteredApplications}
               renderItem={renderTableRow}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item, index) => item.id ? `leave-sum-${item.id}` : `leave-sum-idx-${index}`}
               contentContainerStyle={{ paddingBottom: 20 }}
               refreshControl={
                 <RefreshControl

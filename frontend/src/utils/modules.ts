@@ -82,20 +82,6 @@ export const modules: Module[] = [
       },
     ],
   },
-  
-  // 4. Employee Attendance
-  { 
-    name: 'Employee Attendance', 
-    description: 'Attendance tracking', 
-    screen: 'EmployeeAttendance' as any, 
-    icon: 'clock-outline', 
-    iconFamily: 'MaterialCommunityIcons', 
-    category: 'Work & Productivity', 
-    permission: 'attendance_access', 
-    showForRoles: ['admin', 'hr', 'manager'],
-    order: 4
-  },
-  
   // 5. Attendance Approval
   { 
     name: 'Attendance Approval', 

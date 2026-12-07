@@ -34,7 +34,7 @@ const COLORS = {
   success: '#10B981',
   warning: '#F59E0B',
   info: '#3B82F6',
-  blue: '#3498db',
+  blue: '#262760',
   green: '#27ae60',
   red: '#e74c3c',
   purple: '#9b59b6',
@@ -260,8 +260,8 @@ const LeaveApplicationsScreen = () => {
     try {
       const res = await leaveAPI.myLeaves();
       const items = Array.isArray(res.data) ? res.data : [];
-      const mapped: LeaveApplication[] = items.map((l: any) => ({
-        id: l._id,
+      const mapped: LeaveApplication[] = items.map((l: any, idx: number) => ({
+        id: l._id || l.id || `leave-${idx}-${Date.now()}`,
         leaveType: l.leaveType,
         leaveTypeName: getDynamicLeaveTypeName(l),
         startDate: l.startDate,
@@ -689,7 +689,7 @@ const LeaveApplicationsScreen = () => {
         const res = await leaveAPI.applyMultipart(formData);
         const l = res.data;
         const newLeave = {
-          id: l._id,
+          id: l._id || l.id || `leave-new-${Date.now()}`,
           leaveType: l.leaveType,
           leaveTypeName: leaveTypeName,
           startDate: l.startDate,
@@ -1042,60 +1042,99 @@ const LeaveApplicationsScreen = () => {
 
   const renderLeaveHistoryItem = ({ item }: { item: LeaveApplication }) => {
     const statusColors = getStatusBadge(item.status);
+    const refId = item.id ? `REF-#LV-${String(item.id).slice(-6).toUpperCase()}` : 'REF-#LV-APP';
 
     return (
-      <View style={{ backgroundColor: COLORS.white, padding: 12, marginBottom: 8, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, paddingRight: 8 }}>
-            <View style={{ padding: 6, backgroundColor: statusColors.bg, borderRadius: 6, marginRight: 8 }}>
-              <Icon name={getLeaveTypeIcon(item.leaveType)} size={16} color={statusColors.text} />
+      <View style={{
+        backgroundColor: COLORS.white,
+        padding: 14,
+        marginBottom: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        borderLeftWidth: 4,
+        borderLeftColor: statusColors.text,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 2,
+        elevation: 2
+      }}>
+        {/* Top Header Row */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', flex: 1, paddingRight: 8 }}>
+            <View style={{ padding: 8, backgroundColor: statusColors.bg, borderRadius: 8, marginRight: 10, marginTop: 2 }}>
+              <Icon name={getLeaveTypeIcon(item.leaveType)} size={18} color={statusColors.text} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary, flexWrap: 'wrap' }}>{item.leaveTypeName}</Text>
-              <Text style={{ fontSize: 11, color: COLORS.gray }}>{item.dayType}</Text>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.textPrimary, flexWrap: 'wrap' }}>{item.leaveTypeName}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
+                <Text style={{ fontSize: 11, color: COLORS.gray, marginRight: 8, fontWeight: '500' }}>{item.dayType}</Text>
+                <View style={{ backgroundColor: '#F1F5F9', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                  <Text style={{ fontSize: 10, fontWeight: '700', color: '#475569', letterSpacing: 0.5 }}>{refId}</Text>
+                </View>
+              </View>
             </View>
           </View>
-          <View style={{ backgroundColor: statusColors.bg, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 }}>
-            <Text style={{ fontSize: 10, color: statusColors.text, fontWeight: '600' }}>{item.status}</Text>
+          <View style={{ backgroundColor: statusColors.bg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontSize: 11, color: statusColors.text, fontWeight: '700' }}>{item.status}</Text>
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-          <View>
-            <Text style={{ fontSize: 11, color: COLORS.gray }}>From</Text>
-            <Text style={{ fontSize: 13, color: COLORS.textPrimary }}>{formatDateForDisplay(item.startDate)}</Text>
+        {/* Structured Date & Duration Box */}
+        <View style={{
+          backgroundColor: '#F8FAFC',
+          borderRadius: 8,
+          padding: 10,
+          marginVertical: 6,
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          borderWidth: 1,
+          borderColor: '#E2E8F0'
+        }}>
+          <View style={{ flex: 1, alignItems: 'flex-start', paddingLeft: 4 }}>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.5 }}>From</Text>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, marginTop: 2 }}>{formatDateForDisplay(item.startDate)}</Text>
           </View>
-          <View>
-            <Text style={{ fontSize: 11, color: COLORS.gray }}>To</Text>
-            <Text style={{ fontSize: 13, color: COLORS.textPrimary }}>{formatDateForDisplay(item.endDate)}</Text>
+          <View style={{ flex: 1, alignItems: 'center', borderLeftWidth: 1, borderRightWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 4 }}>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.5 }}>To</Text>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, marginTop: 2 }}>{formatDateForDisplay(item.endDate)}</Text>
           </View>
-          <View>
-            <Text style={{ fontSize: 11, color: COLORS.gray }}>Days</Text>
-            <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.blue }}>{item.totalDays}</Text>
+          <View style={{ flex: 1, alignItems: 'flex-end', paddingRight: 4 }}>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: COLORS.gray, textTransform: 'uppercase', letterSpacing: 0.5 }}>Days</Text>
+            <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.blue, marginTop: 2 }}>{item.totalDays}</Text>
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 8 }}>
-          <TouchableOpacity onPress={() => handleView(item)} style={{ flexDirection: 'row', alignItems: 'center', marginRight: 16 }}>
-            <Icon name="visibility" size={16} color={COLORS.blue} />
-            <Text style={{ fontSize: 11, color: COLORS.blue, marginLeft: 4 }}>View</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => handleEdit(item)}
-            disabled={item.status !== 'Pending'}
-            style={{ flexDirection: 'row', alignItems: 'center', marginRight: 16 }}
-          >
-            <Icon name="edit" size={16} color={item.status === 'Pending' ? COLORS.green : COLORS.gray} />
-            <Text style={{ fontSize: 11, color: item.status === 'Pending' ? COLORS.green : COLORS.gray, marginLeft: 4 }}>Edit</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => handleDelete(item)}
-            disabled={item.status !== 'Pending'}
-            style={{ flexDirection: 'row', alignItems: 'center' }}
-          >
-            <Icon name="delete" size={16} color={item.status === 'Pending' ? COLORS.red : COLORS.gray} />
-            <Text style={{ fontSize: 11, color: item.status === 'Pending' ? COLORS.red : COLORS.gray, marginLeft: 4 }}>Delete</Text>
-          </TouchableOpacity>
+        {/* Footer Actions & Verified Status */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, marginTop: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Icon name="verified" size={14} color={COLORS.green} />
+            <Text style={{ fontSize: 11, color: COLORS.gray, marginLeft: 4, fontWeight: '500' }}>Verified</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <TouchableOpacity onPress={() => handleView(item)} style={{ flexDirection: 'row', alignItems: 'center', marginRight: 14, paddingVertical: 4 }}>
+              <Icon name="visibility" size={16} color={COLORS.blue} />
+              <Text style={{ fontSize: 12, color: COLORS.blue, marginLeft: 4, fontWeight: '600' }}>View</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleEdit(item)}
+              disabled={item.status !== 'Pending'}
+              style={{ flexDirection: 'row', alignItems: 'center', marginRight: 14, paddingVertical: 4, opacity: item.status === 'Pending' ? 1 : 0.4 }}
+            >
+              <Icon name="edit" size={16} color={item.status === 'Pending' ? COLORS.green : COLORS.gray} />
+              <Text style={{ fontSize: 12, color: item.status === 'Pending' ? COLORS.green : COLORS.gray, marginLeft: 4, fontWeight: '600' }}>Edit</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => handleDelete(item)}
+              disabled={item.status !== 'Pending'}
+              style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4, opacity: item.status === 'Pending' ? 1 : 0.4 }}
+            >
+              <Icon name="delete" size={16} color={item.status === 'Pending' ? COLORS.red : COLORS.gray} />
+              <Text style={{ fontSize: 12, color: item.status === 'Pending' ? COLORS.red : COLORS.gray, marginLeft: 4, fontWeight: '600' }}>Delete</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     );
@@ -1169,7 +1208,7 @@ const LeaveApplicationsScreen = () => {
             <FlatList
               data={leaveHistory}
               renderItem={renderLeaveHistoryItem}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item, index) => item.id ? `leave-${item.id}` : `leave-idx-${index}`}
               scrollEnabled={false}
             />
           )}

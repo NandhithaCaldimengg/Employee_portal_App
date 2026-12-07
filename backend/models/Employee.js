@@ -51,6 +51,15 @@ const employeeSchema = new mongoose.Schema({
   currentAddress: String,
   email: String,
   officialEmail: String,
+  photo: String, // Legacy field retained temporarily for migration/backward compatibility
+  profilePicture: {
+    type: String,
+    default: ''
+  },
+  profilePicturePublicId: {
+    type: String,
+    default: ''
+  },
   bankName: String,
   bankAccount: String,
   branch: String,
@@ -110,6 +119,7 @@ const employeeSchema = new mongoose.Schema({
   timestamps: true,
   toJSON: {
     transform: function(doc, ret) {
+      if (!ret) return ret;
       ret.name = ret.name || ret.employeename || '';
       ret.employeename = ret.employeename || ret.name || '';
       ret.mobileNo = ret.mobileNo || ret.contactNumber || '';
@@ -122,16 +132,37 @@ const employeeSchema = new mongoose.Schema({
       ret.qualification = ret.qualification || ret.highestQualification || '';
       ret.designation = ret.designation || ret.position || ret.role || '';
       ret.position = ret.position || ret.designation || ret.role || '';
+
+      // Normalize profilePicture and strip invalid or non-HTTP legacy photo data from API response
+      let profilePic = ret.profilePicture || ret.photo || '';
+      if (typeof profilePic === 'string') {
+        profilePic = profilePic.trim();
+        if (!profilePic.startsWith('http://') && !profilePic.startsWith('https://') && !profilePic.startsWith('data:image/')) {
+          profilePic = '';
+        }
+      } else {
+        profilePic = '';
+      }
+      ret.profilePicture = profilePic;
+      delete ret.photo;
+
       if (Array.isArray(ret.previousOrganizations)) {
-        ret.previousOrganizations = ret.previousOrganizations.map(org => ({
-          ...org,
-          designation: org.designation || org.position || org.role || '',
-          position: org.position || org.designation || org.role || ''
-        }));
+        ret.previousOrganizations = ret.previousOrganizations
+          .filter(Boolean)
+          .map(org => ({
+            ...(typeof org === 'object' ? org : {}),
+            designation: org?.designation || org?.position || org?.role || '',
+            position: org?.position || org?.designation || org?.role || ''
+          }));
       }
       return ret;
     }
   }
 });
+
+// Add database indexes for super-fast sorting, filtering, and lookup
+employeeSchema.index({ status: 1, createdAt: -1 });
+employeeSchema.index({ division: 1, status: 1 });
+employeeSchema.index({ employeeId: 1 });
 
 module.exports = mongoose.model('Employee', employeeSchema);

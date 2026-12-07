@@ -13,6 +13,7 @@ import {
   StatusBar,
   RefreshControl,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -23,6 +24,7 @@ import { Picker } from '@react-native-picker/picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
+import { launchImageLibrary } from 'react-native-image-picker';
 import CommonHeader from '../components/CommonHeader';
 import CommonFooter from '../components/CommonFooter';
 import {
@@ -56,6 +58,7 @@ interface User {
   bloodGroup?: string;
   location?: string;
   gender?: string;
+  profilePicture?: string;
   maritalStatus?: string;
   spouseName?: string;
   spouseContact?: string;
@@ -103,6 +106,7 @@ interface Employee {
   name?: string;
   employeename?: string;
   dateOfBirth?: string;
+  profilePicture?: string;
   dob?: string;
   qualification?: string;
   highestQualification?: string;
@@ -410,6 +414,130 @@ const MyProfileScreen: React.FC<Props> = ({ navigation, route }) => {
   const showMessage = (text: string, type: 'success' | 'error' | 'info' = 'info') => {
     setMessage({ text, type });
     setTimeout(() => setMessage(null), 3000);
+  };
+
+  const handleImagePick = () => {
+    launchImageLibrary(
+      {
+        mediaType: 'photo',
+        quality: 0.8,
+        includeBase64: false,
+      },
+      async (response) => {
+        if (response.didCancel) {
+          console.log('User cancelled image picker');
+        } else if (response.errorCode) {
+          console.log('ImagePicker Error: ', response.errorMessage);
+          Alert.alert('Error', response.errorMessage || 'Failed to select image');
+        } else if (response.assets && response.assets.length > 0) {
+          const asset = response.assets[0];
+          if (asset.uri) {
+            await handleImageUpload(asset.uri, asset.type || 'image/jpeg', asset.fileName || 'profile.jpg');
+          }
+        }
+      }
+    );
+  };
+
+  const handleImageUpload = async (uri: string, type: string, fileName: string) => {
+    try {
+      setLoading(true);
+      const formData = new FormData();
+      
+      const cleanUri = Platform.OS === 'android' ? uri : uri.replace('file://', '');
+      
+      formData.append('profilePictureFile', {
+        uri: cleanUri,
+        type: type,
+        name: fileName,
+      } as any);
+
+      console.log('Uploading photo to server...');
+      const res = await employeeAPI.updateMyProfile(formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      console.log('Upload response:', res.data);
+      
+      if (res.data && res.data.profilePicture) {
+        const updatedPhoto = res.data.profilePicture;
+        
+        const updatedUser = {
+          ...(user || {}),
+          profilePicture: updatedPhoto,
+        };
+        await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+        setUser(updatedUser);
+        
+        if (employeeDoc) {
+          setEmployeeDoc({
+            ...employeeDoc,
+            profilePicture: updatedPhoto,
+          });
+        }
+        
+        Alert.alert('Success', 'Profile photo updated successfully!');
+      } else {
+        throw new Error('No profilePicture returned from server');
+      }
+    } catch (err: any) {
+      console.error('Error uploading profile picture:', err);
+      const msg = err.response?.data?.message || err.message || 'Failed to upload profile photo';
+      Alert.alert('Upload Failed', msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    Alert.alert(
+      'Remove Photo',
+      'Are you sure you want to remove your profile photo?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setLoading(true);
+              const formData = new FormData();
+              formData.append('removeProfilePicture', 'true');
+
+              console.log('Removing photo...');
+              const res = await employeeAPI.updateMyProfile(formData, {
+                headers: {
+                  'Content-Type': 'multipart/form-data',
+                },
+              });
+
+              const updatedUser = {
+                ...(user || {}),
+                profilePicture: '',
+              };
+              await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+              setUser(updatedUser);
+
+              if (employeeDoc) {
+                setEmployeeDoc({
+                  ...employeeDoc,
+                  profilePicture: '',
+                });
+              }
+
+              Alert.alert('Success', 'Profile photo removed successfully!');
+            } catch (err: any) {
+              console.error('Error removing profile photo:', err);
+              const msg = err.response?.data?.message || err.message || 'Failed to remove photo';
+              Alert.alert('Error', msg);
+            } finally {
+              setLoading(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const loadUserData = async (): Promise<void> => {
@@ -1193,6 +1321,43 @@ const MyProfileScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               </View>
 
+              {/* Passport Size Photo Upload */}
+              <View style={styles.photoUploadCard}>
+                <View style={styles.photoContainer}>
+                  <Text style={styles.photoTitle}>Passport Photo (3.5 × 4.5 cm)</Text>
+                  <View style={styles.photoBox}>
+                    {employeeDoc?.profilePicture || user?.profilePicture ? (
+                      <Image
+                        source={{ uri: employeeDoc?.profilePicture || user?.profilePicture }}
+                        style={styles.photoImage}
+                      />
+                    ) : (
+                      <View style={styles.noPhotoBox}>
+                        <Icon name="person" size={32} color="#9ca3af" />
+                        <Text style={styles.noPhotoText}>No Photo Selected</Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+
+                <View style={styles.photoInfoContainer}>
+                  <Text style={styles.photoInfoTitle}>Upload Your Passport Photo</Text>
+                  <Text style={styles.photoInfoDesc}>
+                    Please upload a clear, front-facing passport size photograph. Supported formats: JPG, JPEG, PNG, WEBP (Max 5MB).
+                  </Text>
+                  <View style={styles.photoButtonColumn}>
+                    <TouchableOpacity onPress={handleImagePick} style={styles.choosePhotoBtn}>
+                      <Text style={styles.choosePhotoBtnText}>Choose Passport Photo</Text>
+                    </TouchableOpacity>
+                    {(employeeDoc?.profilePicture || user?.profilePicture) ? (
+                      <TouchableOpacity onPress={handleRemovePhoto} style={styles.removePhotoBtn}>
+                        <Text style={styles.removePhotoBtnText}>Remove Photo</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+
               {renderInput('employeeId', 'Employee ID', { required: true, editable: false })}
               {renderInput('name', 'Full Name', { required: true, editable: false })}
 
@@ -1759,6 +1924,121 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(40),
     fontWeight: 'bold',
     color: '#fff',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: scale(46),
+    resizeMode: 'cover',
+  },
+  editBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    backgroundColor: '#3b82f6',
+    width: scale(30),
+    height: scale(30),
+    borderRadius: scale(15),
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: scale(2),
+    borderColor: '#fff',
+  },
+  photoUploadCard: {
+    flexDirection: 'row',
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: scale(12),
+    padding: scale(16),
+    marginBottom: verticalScale(20),
+    alignItems: 'center',
+    gap: scale(16),
+  },
+  photoContainer: {
+    alignItems: 'center',
+  },
+  photoTitle: {
+    fontSize: moderateScale(9),
+    fontWeight: 'bold',
+    color: '#1e3a8a',
+    textTransform: 'uppercase',
+    marginBottom: verticalScale(6),
+    textAlign: 'center',
+  },
+  photoBox: {
+    width: scale(85),
+    height: scale(110),
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: '#60a5fa',
+    borderRadius: scale(8),
+    backgroundColor: '#f1f5f9',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  photoImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  noPhotoBox: {
+    alignItems: 'center',
+    padding: scale(4),
+  },
+  noPhotoText: {
+    fontSize: moderateScale(8),
+    color: '#6b7280',
+    fontWeight: '500',
+    textAlign: 'center',
+    marginTop: verticalScale(4),
+  },
+  photoInfoContainer: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  photoInfoTitle: {
+    fontSize: moderateScale(14),
+    fontWeight: 'bold',
+    color: '#1f2937',
+    marginBottom: verticalScale(4),
+  },
+  photoInfoDesc: {
+    fontSize: moderateScale(11),
+    color: '#6b7280',
+    marginBottom: verticalScale(10),
+    lineHeight: moderateScale(15),
+  },
+  choosePhotoBtn: {
+    backgroundColor: '#262760',
+    paddingHorizontal: scale(14),
+    paddingVertical: verticalScale(8),
+    borderRadius: scale(8),
+    alignSelf: 'flex-start',
+  },
+  choosePhotoBtnText: {
+    color: '#fff',
+    fontSize: moderateScale(12),
+    fontWeight: '600',
+  },
+  photoButtonColumn: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: scale(8),
+    marginTop: verticalScale(8),
+  },
+  removePhotoBtn: {
+    backgroundColor: '#ef4444',
+    paddingHorizontal: scale(14),
+    paddingVertical: verticalScale(8),
+    borderRadius: scale(8),
+    alignSelf: 'flex-start',
+  },
+  removePhotoBtnText: {
+    color: '#fff',
+    fontSize: moderateScale(12),
+    fontWeight: '600',
   },
   profileName: {
     fontSize: moderateScale(22),

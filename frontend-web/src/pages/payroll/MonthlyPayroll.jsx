@@ -1,70 +1,79 @@
 import React, { useEffect, useState } from 'react';
 import { Play, Download, Check, X, Mail, Filter, Edit } from 'lucide-react';
 import { employeeAPI, leaveAPI, payrollAPI, monthlyPayrollAPI, loanAPI, mailAPI, performancePayAPI, compensationAPI } from '../../services/api';
+import { isExcludedFromPayroll } from '../../constants/payrollLeaveExclusions';
 import * as XLSX from 'xlsx';
 
-const calculateSalaryFields = (salaryData, lopDaysInput, daysInMonth = 30) => {
-  // Use the components to calculate true Gross Salary
-  const basicDA = parseFloat(salaryData.basicDA) || 0;
-  const hra = parseFloat(salaryData.hra) || 0;
-  const specialAllowance = parseFloat(salaryData.specialAllowance) || 0;
-  const performancePay = parseFloat(salaryData.performancePay) || 0;
-  
-  // In this org, PF is the sum of Emp + Empr contributions.
-  // Volunteer PF should be handled separately as a voluntary deduction.
-  const employeePF = parseFloat(salaryData.employeePfContribution) || 0;
-  const employerPF = parseFloat(salaryData.employerPfContribution) || 0;
-  const volunteerPF = parseFloat(salaryData.volunteerPF) || 0;
-  
-  // If individual fields are missing, fallback to 'pf' but subtract volunteerPF if it was summed in
-  let pf = (employeePF + employerPF);
-  if (pf === 0 && salaryData.pf) {
-    pf = parseFloat(salaryData.pf);
-    // Heuristic: if pf is exactly the sum of expected PF + volunteerPF, subtract it
-    // But safer to just use it as is and assume volunteerPF is separate in the source
-  }
+const cleanNum = (val) => {
+  if (val === null || val === undefined || val === '') return 0;
+  if (typeof val === 'number') return isNaN(val) ? 0 : val;
+  const cleaned = String(val).replace(/,/g, '').replace(/[^0-9.-]/g, '');
+  const parsed = parseFloat(cleaned);
+  return isNaN(parsed) ? 0 : parsed;
+};
 
-  const stdEsi = parseFloat(salaryData.esi) || 0;
-  const totalGross = basicDA + hra + specialAllowance + pf + stdEsi + performancePay;
-  
-  const stdTax = parseFloat(salaryData.tax) || 0;
-  const stdProfessionalTax = parseFloat(salaryData.professionalTax) || 0;
-  const stdLoanDeduction = parseFloat(salaryData.loanDeduction) || 0;
+const calculateSalaryFields = (salaryData, lopDaysInput, daysInMonth = 30) => {
+  // Gross Salary = BasicDA + HRA + Special Allowance + Employee PF + Employer PF + ESI
+  // This matches the PayrollDetails formula exactly.
+  // (Performance Pay is excluded — it is paid separately)
+  const basicDA = cleanNum(salaryData.basicDA);
+  let hra = cleanNum(salaryData.hra);
+  if (hra === 0 && basicDA > 0) {
+    hra = Math.round(basicDA * 0.5);
+  }
+  let specialAllowance = cleanNum(salaryData.specialAllowance);
+
+  let employeePF = cleanNum(salaryData.employeePfContribution);
+  if (employeePF === 0) {
+    employeePF = cleanNum(salaryData.pfDeduction) || cleanNum(salaryData.pf);
+  }
+  const employerPF = cleanNum(salaryData.employerPfContribution);
+  const volunteerPF = cleanNum(salaryData.volunteerPF);
+  const stdEsi = cleanNum(salaryData.esi);
+  const stdTax = cleanNum(salaryData.tax);
+  const stdProfessionalTax = cleanNum(salaryData.professionalTax);
+  const stdLoanDeduction = cleanNum(salaryData.loanDeduction);
 
   // Use input if provided, otherwise check record, otherwise 0
-  const lopDays = lopDaysInput !== undefined ? lopDaysInput : (parseFloat(salaryData.lopDays) || 0);
+  const lopDays = lopDaysInput !== undefined ? lopDaysInput : cleanNum(salaryData.lopDays);
 
-  const totalEarnings = totalGross;
-  
-  // Calculate LOP deduction
+  // Gross = Basic + HRA + Special + Employee PF + Employer PF + ESI (matches PayrollDetails)
+  const totalEarnings = Math.round(basicDA + hra + specialAllowance + employeePF + employerPF + stdEsi);
+
+  // LOP is calculated on total gross salary (totalEarnings)
   const safeDaysInMonth = daysInMonth > 0 ? daysInMonth : 30;
   const perDaySalary = totalEarnings / safeDaysInMonth;
   const lopDeduction = Math.round(perDaySalary * lopDays);
 
   // Pro-rate standard deductions based on attendance
-  const attendanceRatio = Math.max(0, (safeDaysInMonth - lopDays) / safeDaysInMonth);
-  const isFullLop = attendanceRatio === 0;
-  
-  // Standard PF components
-  const stdEmployeePF = isFullLop ? 0 : employeePF;
-  const stdEmployerPF = isFullLop ? 0 : employerPF;
-  const currentPF = stdEmployeePF + stdEmployerPF;
-  
+  const isFullLop = lopDays >= safeDaysInMonth;
+
+  // Employee PF is deducted from net salary; Employer PF is a company contribution (not deducted from employee)
+  const currentEmployeePF = isFullLop ? 0 : employeePF;
+  const currentEmployerPF = isFullLop ? 0 : employerPF;
+  const currentPF = isFullLop ? 0 : (currentEmployeePF + currentEmployerPF);
+
   const currentESI = isFullLop ? 0 : stdEsi;
   const currentTax = isFullLop ? 0 : stdTax;
   const currentPT = isFullLop ? 0 : stdProfessionalTax;
   const currentVolunteerPF = isFullLop ? 0 : volunteerPF;
 
-  // Loan deduction cap
+  // Loan deduction cap: cannot exceed what is left after other deductions
   const earningsAfterLop = Math.max(0, totalEarnings - lopDeduction);
   const otherDeductions = currentPF + currentESI + currentTax + currentPT + currentVolunteerPF;
   const remainingForLoan = Math.max(0, earningsAfterLop - otherDeductions);
   const loanDeduction = Math.min(stdLoanDeduction, remainingForLoan);
 
-  const totalDeductions = currentPF + currentESI + currentTax + currentPT + loanDeduction + lopDeduction + currentVolunteerPF;
-  const netSalary = totalEarnings - totalDeductions;
-  
-  const gratuity = parseFloat(salaryData.gratuity) || 0;
+  // Total Deductions = Employee PF + Employer PF + ESI + Tax + PT + Loan + LOP + VolPF
+  // (Matches PayrollDetails: employeePF + employerPF + esi + tax + pt + loan + lop + volunteerPF)
+  const totalDeductions = Math.round(
+    currentEmployeePF + currentEmployerPF + currentESI + currentTax + currentPT + loanDeduction + lopDeduction + currentVolunteerPF
+  );
+  const calculatedNet = Math.max(0, totalEarnings - totalDeductions);
+
+  const netSalary = calculatedNet;
+
+  const gratuity = cleanNum(salaryData.gratuity);
   const ctc = totalEarnings + gratuity;
 
   return {
@@ -72,17 +81,17 @@ const calculateSalaryFields = (salaryData, lopDaysInput, daysInMonth = 30) => {
     basicDA,
     hra,
     specialAllowance,
-    performancePay,
+    performancePay: 0, // Performance Pay is paid separately — excluded from monthly payroll
     totalEarnings,
     totalDeductions,
     netSalary,
     ctc,
     lop: lopDeduction,
     lopDays,
-    daysInMonth: safeDaysInMonth, 
+    daysInMonth: safeDaysInMonth,
     pf: currentPF,
-    employerPF: stdEmployerPF,
-    employeePF: stdEmployeePF,
+    employerPF: currentEmployerPF,
+    employeePF: currentEmployeePF,
     esi: currentESI,
     tax: currentTax,
     professionalTax: currentPT,
@@ -338,19 +347,17 @@ export default function MonthlyPayroll() {
   const fetchEmployees = async () => {
     setLoading(true);
     try {
-      const [empResponse, payrollResponse, loanResponse, ppResponse, compResponse] = await Promise.all([
+      const [empResponse, payrollResponse, loanResponse, compResponse] = await Promise.all([
         employeeAPI.getAllEmployees(),
         payrollAPI.list(),
         loanAPI.list(),
-        performancePayAPI.getPendingPayroll().catch(() => ({ data: { data: [] } })),
         compensationAPI.getAll().catch(() => ({ data: [] }))
       ]);
       
       const allEmployees = Array.isArray(empResponse.data) ? empResponse.data : [];
-      const employees = allEmployees.filter(emp => emp.status === 'Active' || emp.status === 'ACTIVE');
+      const employees = allEmployees.filter(emp => (emp.status === 'Active' || emp.status === 'ACTIVE') && !isExcludedFromPayroll(emp.employeeId));
       const payrolls = Array.isArray(payrollResponse.data) ? payrollResponse.data : [];
       const loans = loanResponse.data && loanResponse.data.loans ? loanResponse.data.loans : [];
-      const pendingPP = ppResponse.data && ppResponse.data.data ? ppResponse.data.data : [];
       const compensations = Array.isArray(compResponse.data) ? compResponse.data : [];
 
       // Calculate end of selected month date to find active compensations
@@ -375,10 +382,8 @@ export default function MonthlyPayroll() {
           }
         }
 
-        // Sum up pending performance pay (Only for August month as requested)
-        const empPP = month === '08' ? pendingPP
-          .filter(p => p.employeeId === emp.employeeId)
-          .reduce((sum, item) => sum + (item.performancePayAmount || 0), 0) : 0;
+        // Performance pay is paid separately — not included in monthly payroll
+        const empPP = 0;
         
         // Calculate Loan Deduction from active loans
         const allEmpLoans = loans.filter(l => l.employeeId === emp.employeeId);
@@ -393,31 +398,108 @@ export default function MonthlyPayroll() {
           return sum + monthly;
         }, 0);
 
+        // Calculate true Gross Earnings from components with robust fallbacks across activeComp -> payrollRec -> emp
+        const calcBasic = (activeComp && Number(activeComp.basicDA) > 0) 
+          ? Number(activeComp.basicDA) 
+          : ((payrollRec && Number(payrollRec.basicDA) > 0) 
+            ? Number(payrollRec.basicDA) 
+            : Number(emp.basicDA || emp.basic || emp.basicSalary || 0));
+
+        const calcHra = (activeComp && Number(activeComp.hra) > 0) 
+          ? Number(activeComp.hra) 
+          : ((payrollRec && Number(payrollRec.hra) > 0) 
+            ? Number(payrollRec.hra) 
+            : Number(emp.hra || 0));
+
+        const calcSpecial = (activeComp && Number(activeComp.specialAllowance) > 0) 
+          ? Number(activeComp.specialAllowance) 
+          : ((payrollRec && Number(payrollRec.specialAllowance) > 0) 
+            ? Number(payrollRec.specialAllowance) 
+            : Number(emp.specialAllowance || 0));
+
+        const calcEmpPF = (activeComp && Number(activeComp.employeePfContribution) > 0)
+          ? Number(activeComp.employeePfContribution)
+          : ((payrollRec && Number(payrollRec.employeePfContribution) > 0)
+            ? Number(payrollRec.employeePfContribution)
+            : Number(emp.employeePfContribution || emp.pfDeduction || 0));
+
+        const calcEmprPF = (activeComp && Number(activeComp.employerPfContribution) > 0)
+          ? Number(activeComp.employerPfContribution)
+          : ((payrollRec && Number(payrollRec.employerPfContribution) > 0)
+            ? Number(payrollRec.employerPfContribution)
+            : Number(emp.employerPfContribution || 0));
+
+        const calcEsi = (activeComp && Number(activeComp.esi) > 0)
+          ? Number(activeComp.esi)
+          : ((payrollRec && Number(payrollRec.esi) > 0)
+            ? Number(payrollRec.esi)
+            : Number(emp.esi || 0));
+
+        const calcTax = (activeComp && Number(activeComp.tax) > 0)
+          ? Number(activeComp.tax)
+          : ((payrollRec && Number(payrollRec.tax) > 0)
+            ? Number(payrollRec.tax)
+            : Number(emp.tax || 0));
+
+        const calcPT = (payrollRec && payrollRec.professionalTax !== undefined)
+          ? Number(payrollRec.professionalTax || 0)
+          : ((activeComp && activeComp.professionalTax !== undefined)
+            ? Number(activeComp.professionalTax || 0)
+            : Number(emp.professionalTax || 0));
+
+        const calcVolPF = (activeComp && Number(activeComp.volunteerPF) > 0)
+          ? Number(activeComp.volunteerPF)
+          : ((payrollRec && Number(payrollRec.volunteerPF) > 0)
+            ? Number(payrollRec.volunteerPF)
+            : Number(emp.volunteerPF || 0));
+
+        const calcGratuity = (activeComp && Number(activeComp.gratuity) > 0)
+          ? Number(activeComp.gratuity)
+          : ((payrollRec && Number(payrollRec.gratuity) > 0)
+            ? Number(payrollRec.gratuity)
+            : Number(emp.gratuity || 0));
+
+        // Compute gross as the sum of components (matches PayrollDetails formula)
+        // totalEarnings = basicDA + hra + specialAllowance + employeePF + employerPF + ESI
+        const compSum = calcBasic + calcHra + calcSpecial + calcEmpPF + calcEmprPF + calcEsi;
+        const grossVal = compSum > 0
+          ? compSum
+          : (payrollRec ? (payrollRec.totalEarnings || 0) : (emp.totalEarnings || emp.gross || 0));
+
+        const storedNet = (payrollRec && Number(payrollRec.netSalary) > 0)
+          ? Number(payrollRec.netSalary)
+          : ((emp && Number(emp.netSalary) > 0)
+            ? Number(emp.netSalary)
+            : ((activeComp && Number(activeComp.netSalary) > 0)
+              ? Number(activeComp.netSalary)
+              : undefined));
+
         return {
           id: emp._id,
           employeeId: emp.employeeId,
           employeeName: emp.name,
-          designation: activeComp ? activeComp.designation : (emp.designation),
-          department: activeComp ? activeComp.department : (emp.department || emp.division),
+          designation: emp.designation || (activeComp ? activeComp.designation : '') || emp.position || payrollRec?.designation || '',
+          department: emp.department || (activeComp ? activeComp.department : '') || emp.division || '',
           division: emp.division,
           location: activeComp ? activeComp.location : (emp.location || emp.address || emp.currentAddress || 'Unknown'),
           dateOfJoining: emp.dateOfJoining,
           
-          // Use active compensation if available, else payroll record, else fallback to employee record
-          totalEarnings: activeComp ? (activeComp.gross || activeComp.totalEarnings || 0) : (payrollRec ? (payrollRec.totalEarnings || 0) : (emp.totalEarnings || emp.gross || 0)),
-          basicDA: activeComp ? (activeComp.basicDA || 0) : (payrollRec ? (payrollRec.basicDA || 0) : (emp.basicDA || emp.basic || 0)),
-          hra: activeComp ? (activeComp.hra || 0) : (payrollRec ? (payrollRec.hra || 0) : (emp.hra || 0)),
-          specialAllowance: activeComp ? (activeComp.specialAllowance || 0) : (payrollRec ? (payrollRec.specialAllowance || 0) : (emp.specialAllowance || 0)),
+          // Use calculated component gross if available, else active comp, payroll, or employee gross
+          totalEarnings: grossVal,
+          netSalary: storedNet,
+          basicDA: calcBasic,
+          hra: calcHra,
+          specialAllowance: calcSpecial,
           performancePay: empPP,
-          gratuity: activeComp ? (activeComp.gratuity || 0) : (payrollRec ? (payrollRec.gratuity || 0) : (emp.gratuity || 0)),
+          gratuity: calcGratuity,
           
-          pf: activeComp ? (activeComp.pf || 0) : (payrollRec ? (payrollRec.pf || 0) : (emp.pf || 0)),
-          employeePfContribution: activeComp ? (activeComp.employeePfContribution || 0) : (payrollRec ? (payrollRec.employeePfContribution || 0) : (emp.employeePfContribution || 0)),
-          employerPfContribution: activeComp ? (activeComp.employerPfContribution || 0) : (payrollRec ? (payrollRec.employerPfContribution || 0) : (emp.employerPfContribution || 0)),
-          esi: activeComp ? (activeComp.esi || 0) : (payrollRec ? (payrollRec.esi || 0) : (emp.esi || 0)),
-          tax: activeComp ? (activeComp.tax || 0) : (payrollRec ? (payrollRec.tax || 0) : (emp.tax || 0)),
-          professionalTax: activeComp ? (activeComp.professionalTax || 0) : (payrollRec ? (payrollRec.professionalTax || 0) : (emp.professionalTax || 0)),
-          volunteerPF: activeComp ? (activeComp.volunteerPF || 0) : (payrollRec ? (payrollRec.volunteerPF || 0) : (emp.volunteerPF || 0)),
+          pf: calcEmpPF + calcEmprPF,
+          employeePfContribution: calcEmpPF,
+          employerPfContribution: calcEmprPF,
+          esi: calcEsi,
+          tax: calcTax,
+          professionalTax: calcPT,
+          volunteerPF: calcVolPF,
           
           // Use calculated loan deduction if the employee has loans in the system, otherwise fallback to static values
           loanDeduction: allEmpLoans.length > 0 ? calculatedLoanDeduction : (payrollRec ? (payrollRec.loanDeduction || 0) : (emp.loanDeduction || 0)),
@@ -475,50 +557,26 @@ export default function MonthlyPayroll() {
     const [year, month] = selectedMonth.split('-');
     
     try {
-      // Fetch approved leaves for the selected month
-      // We only fetch leaves overlapping with the selected month to minimize data payload.
-      // Use UTC dates to avoid timezone offsets shifting the date (e.g. 2026-03-01 -> 2026-02-28T18:30:00Z)
+      // Fetch approved leaves overlapping with the selected month.
+      // lopDays is already stored on each LeaveApplication record (set at approval time)
+      // — this is the single source of truth, same as Leave Application History.
       const monthStartQuery = new Date(Date.UTC(parseInt(year), parseInt(month) - 1, 1));
       const monthEnd = new Date(Date.UTC(parseInt(year), parseInt(month), 0, 23, 59, 59, 999));
 
-      const [leavesResponse, balancesResponse, ledgerSummaryResponse] = await Promise.all([
-        leaveAPI.list({
-          status: 'Approved',
-          startDate: monthStartQuery.toISOString(),
-          endDate: monthEnd.toISOString(),
-          overlap: 'true'
-        }),
-        leaveAPI.getBalance({ calculationDate: monthEnd.toISOString() }),
-        leaveAPI.getLedgerSummary(parseInt(year), parseInt(month)).catch(() => ({ data: [] }))
-      ]);
-      
+      const leavesResponse = await leaveAPI.list({
+        status: 'Approved',
+        startDate: monthStartQuery.toISOString(),
+        endDate: monthEnd.toISOString(),
+        overlap: 'true'
+      });
+
       const leaves = leavesResponse.data || [];
-      const balancesList = Array.isArray(balancesResponse.data) ? balancesResponse.data : [];
-      const ledgerSummaryList = Array.isArray(ledgerSummaryResponse?.data) ? ledgerSummaryResponse.data : [];
-      
-      const ledgerMap = new Map();
-      ledgerSummaryList.forEach(item => {
-        if (item.employee_id) {
-          ledgerMap.set(String(item.employee_id).trim(), item);
-        }
-      });
-      
-      // Create a map of employee balances for quick lookup
-      const balanceMap = new Map();
-      balancesList.forEach(item => {
-        if (item.employeeId && item.balances) {
-          const empId = String(item.employeeId).trim();
-          // Check if isMonthlyExpiry is at root or inside balances
-          const isMonthly = item.isMonthlyExpiry !== undefined ? item.isMonthlyExpiry : item.balances.isMonthlyExpiry;
-          balanceMap.set(empId, { ...item.balances, isMonthlyExpiry: isMonthly });
-        }
-      });
-      setSimulatedBalances(balanceMap);
 
       const selectedRecords = salaryRecords.filter(r => selectedEmployees.includes(r.id));
-      
+
       // Calculate days in month
       const daysInMonth = new Date(parseInt(year), parseInt(month), 0).getDate();
+
 
       const results = selectedRecords.map(rec => {
         // DOJ Calculation Logic
@@ -564,204 +622,33 @@ export default function MonthlyPayroll() {
             }
         }
 
-        // Get employee leaves sorted by start date
-        const employeeLeaves = leaves
-          .filter(l => (l.employeeId && l.employeeId === rec.employeeId))
-          .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
-        
-        // Get initial balances (Allocation)
-        // Note: The balance API returns CURRENT balance (Allocated - Used).
-        // We need the Allocated amount to replay.
+        // Get employee leaves for this month (only Approved, overlapping with selected month)
         const empId = String(rec.employeeId || '').trim();
-        const empBalances = balanceMap.get(empId);
-        let clAlloc = 0, slAlloc = 0, plAlloc = 0;
-        let clUsedFromBalance = 0, slUsedFromBalance = 0, plUsedFromBalance = 0;
-        
-        if (empBalances) {
-          clAlloc = Number(empBalances.casual?.allocated || 0);
-          slAlloc = Number(empBalances.sick?.allocated || 0);
-          plAlloc = Number(empBalances.privilege?.allocated || 0);
-          
-          clUsedFromBalance = Number(empBalances.casual?.used || 0);
-          slUsedFromBalance = Number(empBalances.sick?.used || 0);
-          plUsedFromBalance = Number(empBalances.privilege?.used || 0);
-        } else {
-             console.warn(`[Payroll Simulation] No balance found for employee: ${empId}`);
-        }
+        const employeeLeaves = leaves
+          .filter(l => l.employeeId && String(l.employeeId).trim() === empId)
+          .sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
 
-        // Helper to check date intersection with selected month
-        const isDateInMonth = (d) => {
-            const date = new Date(d);
-            return date.getFullYear() === parseInt(year) && date.getMonth() === (parseInt(month) - 1);
-        };
+        // ─── LOP DAYS: Use the pre-calculated lopDays stored on each LeaveApplication ───
+        // This is the SAME value shown in Leave Application History and is the single source
+        // of truth calculated by the backend at approval time.
+        // Filter only leaves that overlap with the selected month to avoid counting
+        // leaves from other months.
+        // NOTE: monthEndLocal must be end-of-day (23:59:59) NOT midnight — leave dates are
+        // stored as UTC midnight which in IST (+05:30) is 05:30 AM local, so a midnight
+        // boundary would exclude leaves on the very last day of the month.
+        const monthStartLocal = new Date(parseInt(year), parseInt(month) - 1, 1, 0, 0, 0, 0);
+        const monthEndLocal   = new Date(parseInt(year), parseInt(month), 0, 23, 59, 59, 999);
 
-        let lopDaysInMonth = 0;
-        let plLopDaysInMonth = 0;
+        let lopDaysInMonth = employeeLeaves
+          .filter(l => {
+            // Include any leave that overlaps this month
+            const s = new Date(l.startDate);
+            const e = new Date(l.endDate);
+            return s <= monthEndLocal && e >= monthStartLocal;
+          })
+          .reduce((sum, l) => sum + (Number(l.lopDays) || 0), 0);
 
-        const empLedger = ledgerMap.get(empId);
-
-        if (empLedger) {
-          lopDaysInMonth = Number(empLedger.total_lop || 0);
-          plLopDaysInMonth = Number(empLedger.PL?.lop_days || 0);
-        } else {
-          // Replay Logic
-          // Since we only fetched leaves for the current month, we calculate 'UsedInMonth'
-          // and subtract it from the Total Balance (which is YTD) to get the starting point.
-          // Starting Point = Total Used (from Balance API) - Used This Month (from List)
-          
-          const monthStart = new Date(parseInt(year), parseInt(month) - 1, 1);
-
-          const calcUsedInMonth = (type) => {
-               let count = 0;
-               employeeLeaves
-                  .filter(l => (l.leaveType || '').toUpperCase().trim() === type)
-                  .forEach(leave => {
-                      const start = new Date(leave.startDate);
-                      const end = new Date(leave.endDate);
-                      start.setHours(0,0,0,0);
-                      end.setHours(0,0,0,0);
-                      
-                      let curr = new Date(start);
-                      while (curr <= end) {
-                          // Only count days within the selected month
-                          if (isDateInMonth(curr)) {
-                              // Count every day (consistent with Leave System)
-                              count += (leave.dayType === 'Half Day' ? 0.5 : 1);
-                          }
-                          curr.setDate(curr.getDate() + 1);
-                      }
-                  });
-               return count;
-          };
-
-          const clUsedInMonth = calcUsedInMonth('CL') + calcUsedInMonth('CASUAL_LEAVE');
-          const slUsedInMonth = calcUsedInMonth('SL') + calcUsedInMonth('SICK_LEAVE');
-          const plUsedInMonth = calcUsedInMonth('PL') + calcUsedInMonth('PRIVILEGE_LEAVE');
-
-          // Note: If balance API includes future leaves, this subtraction might be imperfect,
-          // but it is the best we can do without fetching the full history.
-          let clUsed = Math.max(0, clUsedFromBalance - clUsedInMonth);
-          let slUsed = Math.max(0, slUsedFromBalance - slUsedInMonth);
-          let plUsed = Math.max(0, plUsedFromBalance - plUsedInMonth);
-
-          employeeLeaves.forEach(leave => {
-              // Determine leave type category
-              const type = (leave.leaveType || '').toUpperCase().trim().replace(/\s+/g, '_');
-              const isExplicitLOP = ['LOP', 'LOSS_OF_PAY', 'LOSSOFPAY', 'UNPAID', 'LWOP'].some(t => type === t || type.replace(/_/g, '') === t);
-              
-              // Iterate day by day for this leave
-              const startD = new Date(leave.startDate);
-              const endD = new Date(leave.endDate);
-              startD.setHours(0,0,0,0);
-              endD.setHours(0,0,0,0);
-              
-              const currentD = new Date(startD);
-              while (currentD <= endD) {
-                  // We only process days within the selected month because the initial balance 
-                  // is set to (Total - Month). Adding days outside the month would double-count them.
-                  if (!isDateInMonth(currentD)) {
-                       currentD.setDate(currentD.getDate() + 1);
-                       continue;
-                  }
-
-                  // If monthly expiry (Probation/Trainee), only consider leaves in the current month against the allocation
-                  // Leaves outside the current month should not consume the current month's allocation
-                  if (empBalances?.isMonthlyExpiry && !isDateInMonth(currentD)) {
-                       currentD.setDate(currentD.getDate() + 1);
-                       continue;
-                  }
-
-                  // If the day is before DOJ, ignore it (it's covered by preDojDays)
-                  if (joiningDate && currentD < joiningDate) {
-                      currentD.setDate(currentD.getDate() + 1);
-                      continue;
-                  }
-
-                  // Count every day (consistent with Leave System)
-
-
-                  // Determine day value (0.5 for Half Day, 1 for Full Day)
-                  let dayValue = 1;
-                  if (leave.dayType === 'Half Day') {
-                      dayValue = 0.5;
-                  }
-
-                  let lopAmount = 0;
-
-                  if (isExplicitLOP) {
-                      lopAmount = dayValue;
-                  } else {
-                      // Check balance
-                      if (type === 'CL' || type === 'CASUAL_LEAVE') {
-                          if (clUsed + dayValue <= clAlloc) {
-                              clUsed += dayValue;
-                          } else if (clUsed < clAlloc) {
-                              const available = clAlloc - clUsed;
-                              clUsed += available;
-                              lopAmount = dayValue - available;
-                          } else {
-                              lopAmount = dayValue;
-                          }
-                      } else if (type === 'SL' || type === 'SICK_LEAVE') {
-                          if (slUsed + dayValue <= slAlloc) {
-                              slUsed += dayValue;
-                          } else if (slUsed < slAlloc) {
-                              const available = slAlloc - slUsed;
-                              slUsed += available;
-                              lopAmount = dayValue - available;
-                          } else {
-                              lopAmount = dayValue;
-                          }
-                      } else if (type === 'PL' || type === 'PRIVILEGE_LEAVE') {
-                           if (plUsed + dayValue <= plAlloc) {
-                              plUsed += dayValue;
-                          } else if (plUsed < plAlloc) {
-                              const available = plAlloc - plUsed;
-                              plUsed += available;
-                              lopAmount = dayValue - available;
-                          } else {
-                              lopAmount = dayValue;
-                          }
-                      } else if (type === 'BEREAVEMENT') {
-                           lopAmount = 0;
-                      } else {
-                          // Unknown type -> Treat as Paid (0 LOP)
-                          lopAmount = 0; 
-                      }
-                  }
-
-                  // If this day contributes to LOP and falls in the selected month, add to count
-                  if (lopAmount > 0 && isDateInMonth(currentD)) {
-                      lopDaysInMonth += lopAmount;
-                      if (type === 'PL' || type === 'PRIVILEGE_LEAVE') {
-                          plLopDaysInMonth += lopAmount;
-                      }
-                  }
-                  
-                  currentD.setDate(currentD.getDate() + 1);
-              }
-          });
-        }
-
-        // Negative PL Balance Correction:
-        // If the employee has a negative PL balance, this indicates excess usage that must be treated as LOP.
-        // We override the simulated PL LOP with the actual negative balance if the debt is greater.
-        let plBalance = 0;
-        if (empBalances && empBalances.privilege) {
-             plBalance = Number(empBalances.privilege.balance || 0);
-        }
-        
-        if (plBalance < 0) {
-            const totalDebt = Math.abs(plBalance);
-            // If the total debt is greater than what simulation found for this month, use the total debt.
-            // This covers carry-forward negative balances or simulation discrepancies.
-            if (totalDebt > plLopDaysInMonth) {
-                // Remove the simulated PL component and add the full debt
-                lopDaysInMonth = (lopDaysInMonth - plLopDaysInMonth) + totalDebt;
-            }
-        }
-
-        // Total LOP days = calculated from replay + Pre-DOJ days
+        // Total LOP days = leave LOP + Pre-DOJ days
         const lopDays = lopDaysInMonth + preDojDays;
 
         const base = calculateSalaryFields(rec, lopDays, daysInMonth);
@@ -1213,16 +1100,16 @@ Payroll Department
       )}
 
       {/* Controls */}
-      <div className="bg-white p-5 rounded-lg shadow mb-3 border border-gray-200 flex-none z-20 md:sticky md:top-0">
+      <div className="bg-white/90 backdrop-blur-md p-5 rounded-2xl shadow-sm border border-slate-200/80 mb-6">
         {/* Filters */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end mb-4 border-b pb-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end mb-4 border-b border-slate-100 pb-4">
           {/* Search */}
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Search</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Search</label>
             <div className="relative">
               <input
                 type="text"
-                placeholder="Name or ID"
+                placeholder="Name or ID..."
                 value={searchTerm}
                 maxLength={25}
                 onChange={(e) => {
@@ -1230,21 +1117,21 @@ Payroll Department
                   const sanitizedValue = value.replace(/[^a-zA-Z0-9 ]/g, '');
                   setSearchTerm(sanitizedValue);
                 }}
-                className="w-full px-3 py-2 pl-8 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 pl-9 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
               />
-              <Filter className="w-4 h-4 text-gray-400 absolute left-2.5 top-2.5" />
+              <Filter className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             </div>
           </div>
 
           {/* Department */}
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Department</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Division</label>
             <select
               value={filterDepartment}
               onChange={(e) => setFilterDepartment(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             >
-              <option value="all">All Departments</option>
+              <option value="all">All Divisions</option>
               {departments.filter(d => d !== 'all').map(dept => (
                 <option key={dept} value={dept}>{dept}</option>
               ))}
@@ -1253,11 +1140,11 @@ Payroll Department
 
           {/* Designation */}
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Designation</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Designation</label>
             <select
               value={filterDesignation}
               onChange={(e) => setFilterDesignation(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             >
               <option value="all">All Designations</option>
               {designations.filter(d => d !== 'all').map(desig => (
@@ -1268,11 +1155,11 @@ Payroll Department
 
           {/* Location */}
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Location</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Location</label>
             <select
               value={filterLocation}
               onChange={(e) => setFilterLocation(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             >
               <option value="all">All Locations</option>
               {uniqueLocations.filter(l => l !== 'all').map(loc => (
@@ -1283,11 +1170,11 @@ Payroll Department
 
           {/* Bank Filter */}
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Bank</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Bank</label>
             <select
               value={filterBank}
               onChange={(e) => setFilterBank(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             >
               <option value="all">All Banks</option>
               <option value="hdfc">HDFC Bank</option>
@@ -1302,117 +1189,116 @@ Payroll Department
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Salary Month</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Salary Month</label>
             <input 
               type="month" 
               value={selectedMonth} 
               max={new Date().toISOString().slice(0, 7)}
               onChange={(e) => setSelectedMonth(e.target.value)} 
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" 
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all" 
             />
           </div>
 
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Payment Date</label>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Payment Date</label>
             <input 
               type="date" 
               value={paymentDate} 
               onChange={(e) => setPaymentDate(e.target.value)} 
-              className="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" 
+              className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-sm text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all" 
             />
           </div>
 
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Selected Employees</label>
-            <div className="px-3 py-2 border border-gray-300 rounded bg-gray-50 text-center">
-              <span className="font-medium text-blue-600">{selectedEmployees.length}</span>
-              <span className="text-gray-600"> / {filteredRecords.length} filtered</span>
+            <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5 block">Selected Employees</label>
+            <div className="px-3 py-2 border border-slate-200 rounded-xl bg-slate-50/50 text-center text-sm font-medium">
+              <span className="font-bold text-indigo-600">{selectedEmployees.length}</span>
+              <span className="text-slate-500"> / {filteredRecords.length} filtered</span>
             </div>
-            
           </div>
+
           <div className="flex items-center gap-2">
-          <button 
-            onClick={selectAll} 
-            className="px-3 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
-          >
-            Select All
-          </button>
-          <button 
-            onClick={clearSelection} 
-            className="px-3 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
-          >
-            Clear
-          </button>
-          <button 
-            onClick={runSimulation} 
-            className="px-4 py-2 bg-[#262760] text-white rounded hover:bg-[#1e2050] transition-colors flex items-center gap-2"
-            disabled={processing}
-          >
-            {processing ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                Processing...
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4" />
-                Simulate
-              </>
-            )}
-          </button>
-        </div>
+            <button 
+              onClick={selectAll} 
+              className="px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
+            >
+              Select All
+            </button>
+            <button 
+              onClick={clearSelection} 
+              className="px-3 py-2 text-xs font-semibold border border-slate-200 rounded-xl hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
+            >
+              Clear
+            </button>
+            <button 
+              onClick={runSimulation} 
+              className="px-4 py-2 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white text-xs font-semibold rounded-xl hover:from-slate-800 hover:to-indigo-900 transition-all shadow-sm hover:shadow-md flex items-center gap-2"
+              disabled={processing}
+            >
+              {processing ? (
+                <>
+                  <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white"></div>
+                  Processing...
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5" />
+                  Simulate
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Employee/Salary Records Table */}
-      <div className="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden mb-6">
         <div className="overflow-auto md:max-h-[calc(100vh-250px)]">
-          <table className="min-w-full divide-y divide-gray-200 relative">
+          <table className="min-w-full divide-y divide-slate-100 relative">
             <thead className="bg-[#262760] sticky top-0 z-10">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Select
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Employee ID
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Employee Name
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Designation
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Basic+DA
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Net Salary
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Account No.
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   IFSC Code
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-white uppercase tracking-wider">
+                <th className="px-6 py-3.5 text-left text-xs font-semibold text-white uppercase tracking-wider">
                   Bank Name
                 </th>
-               
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
+            <tbody className="bg-white divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="10" className="px-6 py-4 text-center text-gray-500">
+                  <td colSpan="10" className="px-6 py-6 text-center text-slate-500 font-medium">
                     <div className="flex items-center justify-center gap-2">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600"></div>
+                      <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-indigo-600"></div>
                       Loading employees...
                     </div>
                   </td>
                 </tr>
               ) : filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="px-6 py-4 text-center text-gray-500">
+                  <td colSpan="10" className="px-6 py-6 text-center text-slate-500 font-medium">
                     No employees found matching the criteria.
                   </td>
                 </tr>
@@ -1420,44 +1306,51 @@ Payroll Department
                 filteredRecords.map(record => {
                   const salary = calculateSalaryFields(record);
                   return (
-                    <tr key={record.id} className="hover:bg-gray-50">
+                    <tr key={record.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="px-6 py-4 whitespace-nowrap">
-                      <input 
-                        type="checkbox" 
-                        checked={selectedEmployees.includes(record.id)} 
-                        onChange={() => toggleSelectEmployee(record.id)} 
-                        className="w-4 h-4 text-blue-600"
-                      />
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 font-mono">{record.employeeId}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="font-medium text-gray-900">{record.employeeName}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-gray-900">{record.designation}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="font-medium text-gray-900">{formatCurrency(record.basicDA)}</div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="font-bold text-green-600">
-                        {formatCurrency(salary.netSalary)}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap font-mono text-sm">
-                      {record.accountNumber || 'N/A'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap font-mono text-sm">
-                      {record.ifscCode || 'N/A'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                        record.bankName?.includes('HDFC') 
-                          ? 'bg-green-100 text-green-800' 
-                          : record.bankName?.includes('SBI')
-                          ? 'bg-blue-100 text-blue-800'
+                        <input 
+                          type="checkbox" 
+                          checked={selectedEmployees.includes(record.id)} 
+                          onChange={() => toggleSelectEmployee(record.id)} 
+                          className="w-4 h-4 text-indigo-600 rounded border-slate-300 focus:ring-indigo-500"
+                        />
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 font-mono">
+                          {record.employeeId}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-500 text-white flex items-center justify-center font-bold text-xs shadow-sm">
+                            {(record.employeeName || 'E').charAt(0).toUpperCase()}
+                          </div>
+                          <div className="font-semibold text-slate-900 text-sm">{record.employeeName}</div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-700">
+                        {record.designation}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-800">
+                        {formatCurrency(record.basicDA)}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {formatCurrency(salary.netSalary)}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap font-mono text-sm text-slate-600">
+                        {record.accountNumber || 'N/A'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap font-mono text-sm text-slate-600">
+                        {record.ifscCode || 'N/A'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${
+                          record.bankName?.includes('HDFC') 
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
+                            : record.bankName?.includes('SBI')
+                            ? 'bg-blue-50 text-blue-800 border-blue-200'
                           : record.bankName?.includes('Axis')
                           ? 'bg-purple-100 text-purple-800'
                           : record.bankName?.includes('Indian')

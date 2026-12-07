@@ -71,6 +71,7 @@ import OfficeSyncScreen from './src/screens/OfficeSyncScreen';
 import AssetManagementScreen from './src/screens/AssetManagementScreen';
 import InductionPortalScreen from './src/screens/Induction/InductionPortalScreen';
 import InductionAdminScreen from './src/screens/Induction/InductionAdminScreen';
+import DocumentTemplatesScreen from './src/screens/Documents/DocumentTemplatesScreen';
 
 
 import { SidebarProvider } from './src/context/SidebarContext';
@@ -164,6 +165,7 @@ export type RootStackParamList = {
   AssetManagement: undefined;
   InductionPortal: undefined;
   InductionAdmin: undefined;
+  DocumentTemplates: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -261,6 +263,7 @@ const App = () => {
               <Stack.Screen name="AssetManagement" component={AssetManagementScreen} />
               <Stack.Screen name="InductionPortal" component={InductionPortalScreen} />
               <Stack.Screen name="InductionAdmin" component={InductionAdminScreen} />
+              <Stack.Screen name="DocumentTemplates" component={DocumentTemplatesScreen} />
             </Stack.Navigator>
           </NavigationContainer>
         </SidebarProvider>

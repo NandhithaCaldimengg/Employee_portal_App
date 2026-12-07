@@ -69,6 +69,7 @@ interface Project {
   startDate: string;
   endDate: string;
   status: string;
+  projectCategory?: string;
   description?: string;
 }
 
@@ -100,7 +101,7 @@ interface Employee {
   designation?: string;
 }
 
-const divisions = ['SDS', 'TEKLA', 'DAS(Software)', 'DDS(Manufacturing)', 'Mechanical', 'Electrical', 'HR/Admin', 'Engineering Services'];
+const divisions = ['SDS', 'TEKLA', 'DAS(Software)', 'Electrical', 'HR/Admin'];
 const branches = ['Hosur', 'Chennai', 'Outside Det.'];
 const statuses = ['Active', 'Completed'];
 
@@ -126,25 +127,22 @@ const ProjectAllocationScreen = () => {
   
   // Filter states
   const [showFilters, setShowFilters] = useState(false);
-  const [selectedLocation, setSelectedLocation] = useState('All');
-  const [filterDivision, setFilterDivision] = useState('All');
-  const [filterStatus, setFilterStatus] = useState('All');
   const [search, setSearch] = useState('');
+  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [filterModal, setFilterModal] = useState<{
+    open: boolean;
+    key: keyof typeof filters | null;
+    label: string;
+    options: string[];
+    placeholder: string;
+  } | null>(null);
+  const [filterSearch, setFilterSearch] = useState('');
   
-  // Project filters
-  const [projectFilters, setProjectFilters] = useState({
+  // Unified multi-select filters
+  const [filters, setFilters] = useState({
     projectCode: [] as string[],
     projectName: [] as string[],
-    division: [] as string[],
-    location: [] as string[],
-    status: [] as string[],
-  });
-  
-  // Allocation filters
-  const [allocationFilters, setAllocationFilters] = useState({
-    projectCode: [] as string[],
-    projectName: [] as string[],
-    employeeId: [] as string[],
+    projectCategory: [] as string[],
     division: [] as string[],
     location: [] as string[],
     status: [] as string[],
@@ -161,6 +159,7 @@ const ProjectAllocationScreen = () => {
   // Form states
   const [projectForm, setProjectForm] = useState({
     name: '',
+    projectCategory: 'Product',
     division: '',
     branch: '',
     startDate: new Date(),
@@ -267,6 +266,22 @@ const ProjectAllocationScreen = () => {
     );
   }, [user, allocations]);
   
+  const uniqueProjectCodes = useMemo(() => {
+    const codes = new Set<string>();
+    projects.forEach(p => {
+      if (p.code) codes.add(p.code);
+    });
+    return Array.from(codes).sort();
+  }, [projects]);
+
+  const uniqueProjectNames = useMemo(() => {
+    const names = new Set<string>();
+    projects.forEach(p => {
+      if (p.name) names.add(p.name);
+    });
+    return Array.from(names).sort();
+  }, [projects]);
+
   // Filter functions for projects
   const getFilteredProjects = useMemo(() => {
     let filtered = [...projects];
@@ -280,29 +295,15 @@ const ProjectAllocationScreen = () => {
       );
     }
     
-    // Apply location filter
-    if (selectedLocation !== 'All') {
-      filtered = filtered.filter(p => p.branch === selectedLocation);
-    }
-    
-    // Apply division filter
-    if (filterDivision !== 'All') {
-      filtered = filtered.filter(p => p.division === filterDivision);
-    }
-    
-    // Apply status filter
-    if (filterStatus !== 'All') {
-      filtered = filtered.filter(p => p.status === filterStatus);
-    }
-    
-    // Apply multi-select filters
+    // Apply multi-select checklist filters
     filtered = filtered.filter(project => {
-      const matchesCode = projectFilters.projectCode.length === 0 || projectFilters.projectCode.includes(project.code);
-      const matchesName = projectFilters.projectName.length === 0 || projectFilters.projectName.includes(project.name);
-      const matchesDivision = projectFilters.division.length === 0 || projectFilters.division.includes(project.division);
-      const matchesLocation = projectFilters.location.length === 0 || projectFilters.location.includes(project.branch);
-      const matchesStatus = projectFilters.status.length === 0 || projectFilters.status.includes(project.status);
-      return matchesCode && matchesName && matchesDivision && matchesLocation && matchesStatus;
+      const matchesCode = filters.projectCode.length === 0 || filters.projectCode.includes(project.code);
+      const matchesName = filters.projectName.length === 0 || filters.projectName.includes(project.name);
+      const matchesCategory = filters.projectCategory.length === 0 || filters.projectCategory.includes(project.projectCategory || 'Product');
+      const matchesDivision = filters.division.length === 0 || filters.division.includes(project.division);
+      const matchesLocation = filters.location.length === 0 || filters.location.includes(project.branch);
+      const matchesStatus = filters.status.length === 0 || filters.status.includes(project.status);
+      return matchesCode && matchesName && matchesCategory && matchesDivision && matchesLocation && matchesStatus;
     });
     
     // Sort so newest is shown first
@@ -311,30 +312,40 @@ const ProjectAllocationScreen = () => {
       const idB = String(b._id || '');
       return idB.localeCompare(idA);
     });
-  }, [projects, search, selectedLocation, filterDivision, filterStatus, projectFilters]);
+  }, [projects, search, filters]);
   
   // Filter functions for allocations
   const getFilteredAllocations = useMemo(() => {
     let filtered = [...allocations];
     
-    // Apply location filter
-    if (selectedLocation !== 'All') {
-      filtered = filtered.filter(a => a.branch === selectedLocation);
+    // Apply search filter (from search input)
+    if (search) {
+      const searchLower = search.toLowerCase();
+      filtered = filtered.filter(a => 
+        (a.projectName?.toLowerCase().includes(searchLower) || false) || 
+        (a.projectCode?.toLowerCase().includes(searchLower) || false) ||
+        (a.employeeName?.toLowerCase().includes(searchLower) || false) ||
+        (a.employeeCode?.toLowerCase().includes(searchLower) || false)
+      );
     }
     
-    // Apply multi-select filters
+    // Apply multi-select checklist filters
     filtered = filtered.filter(allocation => {
-      const matchesCode = allocationFilters.projectCode.length === 0 || allocationFilters.projectCode.includes(allocation.projectCode);
-      const matchesName = allocationFilters.projectName.length === 0 || allocationFilters.projectName.includes(allocation.projectName);
-      const matchesEmployeeId = allocationFilters.employeeId.length === 0 || allocationFilters.employeeId.includes(allocation.employeeCode);
-      const matchesDivision = allocationFilters.division.length === 0 || allocationFilters.division.includes(allocation.projectDivision);
-      const matchesLocation = allocationFilters.location.length === 0 || allocationFilters.location.includes(allocation.branch);
-      const matchesStatus = allocationFilters.status.length === 0 || allocationFilters.status.includes(allocation.status);
-      return matchesCode && matchesName && matchesEmployeeId && matchesDivision && matchesLocation && matchesStatus;
+      const matchesCode = filters.projectCode.length === 0 || filters.projectCode.includes(allocation.projectCode);
+      const matchesName = filters.projectName.length === 0 || filters.projectName.includes(allocation.projectName);
+      const matchesDivision = filters.division.length === 0 || filters.division.includes(allocation.projectDivision);
+      const matchesLocation = filters.location.length === 0 || filters.location.includes(allocation.branch);
+      const matchesStatus = filters.status.length === 0 || filters.status.includes(allocation.status);
+      
+      const proj = projects.find(p => p._id === allocation.projectId);
+      const category = proj ? (proj.projectCategory || 'Product') : ((allocation as any).projectCategory || 'Product');
+      const matchesCategory = filters.projectCategory.length === 0 || filters.projectCategory.includes(category);
+      
+      return matchesCode && matchesName && matchesDivision && matchesLocation && matchesStatus && matchesCategory;
     });
     
     return filtered;
-  }, [allocations, selectedLocation, allocationFilters]);
+  }, [allocations, projects, search, filters]);
   
   // Group allocations by project
   const groupedAllocations = useMemo(() => {
@@ -370,12 +381,12 @@ const ProjectAllocationScreen = () => {
   const getMyFilteredAllocations = useMemo(() => {
     let filtered = [...myAllocations];
     
-    if (selectedLocation !== 'All') {
-      filtered = filtered.filter(a => a.branch === selectedLocation);
+    if (filters.location.length > 0) {
+      filtered = filtered.filter(a => filters.location.includes(a.branch));
     }
     
     return filtered;
-  }, [myAllocations, selectedLocation]);
+  }, [myAllocations, filters.location]);
   
   // Paginated data
   const paginatedProjects = useMemo(() => {
@@ -467,36 +478,21 @@ const ProjectAllocationScreen = () => {
   
   // Filter handlers
   const clearAllFilters = () => {
-    setProjectFilters({
+    setFilters({
       projectCode: [],
       projectName: [],
+      projectCategory: [],
       division: [],
       location: [],
       status: [],
     });
-    setAllocationFilters({
-      projectCode: [],
-      projectName: [],
-      employeeId: [],
-      division: [],
-      location: [],
-      status: [],
-    });
-    setSelectedLocation('All');
-    setFilterDivision('All');
-    setFilterStatus('All');
     setSearch('');
+    setOpenDropdown(null);
   };
   
   const hasActiveFilters = () => {
-    const hasProjectFilters = Object.values(projectFilters).some(f => f.length > 0);
-    const hasAllocationFilters = Object.values(allocationFilters).some(f => f.length > 0);
     return (
-      hasProjectFilters ||
-      hasAllocationFilters ||
-      selectedLocation !== 'All' ||
-      filterDivision !== 'All' ||
-      filterStatus !== 'All' ||
+      Object.values(filters).some(arr => arr.length > 0) ||
       search !== ''
     );
   };
@@ -506,6 +502,7 @@ const ProjectAllocationScreen = () => {
     const errors: Record<string, string> = {};
     
     if (!projectForm.name?.trim()) errors.name = 'Project Name is required';
+    if (!projectForm.projectCategory) errors.projectCategory = 'Project Category is required';
     if (!projectForm.division) errors.division = 'Division is required';
     if (!projectForm.branch) errors.branch = 'Location is required';
     
@@ -529,6 +526,7 @@ const ProjectAllocationScreen = () => {
       setEditingProject(project);
       setProjectForm({
         name: project.name || '',
+        projectCategory: project.projectCategory || 'Product',
         division: project.division || '',
         branch: project.branch || '',
         startDate: project.startDate ? new Date(project.startDate) : new Date(),
@@ -539,6 +537,7 @@ const ProjectAllocationScreen = () => {
       setEditingProject(null);
       setProjectForm({
         name: '',
+        projectCategory: 'Product',
         division: '',
         branch: '',
         startDate: new Date(),
@@ -575,6 +574,7 @@ const ProjectAllocationScreen = () => {
     const payload = {
       name: projectForm.name,
       code: projectCode,
+      projectCategory: projectForm.projectCategory,
       division: projectForm.division,
       branch: projectForm.branch,
       startDate: projectForm.startDate.toISOString().split('T')[0],
@@ -903,19 +903,59 @@ const ProjectAllocationScreen = () => {
   const renderFooter = useCallback((hasMore: boolean, onLoadMore: () => void) => {
     if (!hasMore) return null;
     return (
-      <View style={styles.footerLoader}>
-        <ActivityIndicator size="small" color={COLORS.primary} />
-        <Text style={styles.footerText}>Loading more...</Text>
-      </View>
+      <TouchableOpacity 
+        onPress={onLoadMore} 
+        style={[styles.footerLoader, { paddingVertical: 12, alignItems: 'center', justifyContent: 'center' }]}
+      >
+        <Text style={[styles.footerText, { color: COLORS.blue, fontWeight: 'bold', marginTop: 0 }]}>Load More</Text>
+      </TouchableOpacity>
     );
   }, []);
+  
+  const renderChecklistDropdown = (
+    label: string,
+    key: keyof typeof filters,
+    options: string[],
+    placeholder: string
+  ) => {
+    const selected = filters[key];
+    
+    return (
+      <View style={styles.filterItem}>
+        <Text style={styles.filterLabel}>{label}</Text>
+        <TouchableOpacity
+          onPress={() => {
+            setFilterSearch('');
+            setFilterModal({
+              open: true,
+              key,
+              label,
+              options,
+              placeholder
+            });
+          }}
+          style={styles.dropdownButton}
+        >
+          <Text style={styles.dropdownText} numberOfLines={1} ellipsizeMode="tail">
+            {selected.length > 0 ? `${selected.length} selected` : placeholder}
+          </Text>
+          <Icon name="arrow-drop-down" size={24} color={COLORS.gray} />
+        </TouchableOpacity>
+      </View>
+    );
+  };
   
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
       <CommonHeader title="Project Allocation" showBack={true} />
       
-      <View
-        style={[styles.contentContainer, { flex: 1 }]}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.contentContainer}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
+        }
       >
         {loading && !refreshing ? (
           <View style={styles.loaderContainer}>
@@ -1016,70 +1056,30 @@ const ProjectAllocationScreen = () => {
                   )}
                 </View>
                 
-                <View style={styles.filterRow}>
-                  <View style={styles.filterItem}>
-                    <Text style={styles.filterLabel}>Location</Text>
-                    <View style={styles.pickerWrapper}>
-                      <Picker
-                        selectedValue={selectedLocation}
-                        onValueChange={setSelectedLocation}
-                        style={styles.picker}
-                        dropdownIconColor={COLORS.primary}
-                      >
-                        <Picker.Item label="All Locations" value="All" />
-                        {branches.map(branch => (
-                          <Picker.Item key={branch} label={branch} value={branch} />
-                        ))}
-                      </Picker>
-                    </View>
-                  </View>
-                  
-                  <View style={styles.filterItem}>
-                    <Text style={styles.filterLabel}>Division</Text>
-                    <View style={styles.pickerWrapper}>
-                      <Picker
-                        selectedValue={filterDivision}
-                        onValueChange={setFilterDivision}
-                        style={styles.picker}
-                        dropdownIconColor={COLORS.primary}
-                      >
-                        <Picker.Item label="All Divisions" value="All" />
-                        {divisions.map(div => (
-                          <Picker.Item key={div} label={div} value={div} />
-                        ))}
-                      </Picker>
-                    </View>
-                  </View>
-                  
-                  <View style={styles.filterItem}>
-                    <Text style={styles.filterLabel}>Status</Text>
-                    <View style={styles.pickerWrapper}>
-                      <Picker
-                        selectedValue={filterStatus}
-                        onValueChange={setFilterStatus}
-                        style={styles.picker}
-                        dropdownIconColor={COLORS.primary}
-                      >
-                        <Picker.Item label="All Status" value="All" />
-                        {statuses.map(status => (
-                          <Picker.Item key={status} label={status} value={status} />
-                        ))}
-                      </Picker>
-                    </View>
-                  </View>
-                </View>
+                 <View style={styles.filterRow}>
+                   {renderChecklistDropdown("Project Code", "projectCode", uniqueProjectCodes, "All Project Code")}
+                   {renderChecklistDropdown("Project Name", "projectName", uniqueProjectNames, "All Project Name")}
+                 </View>
+                 <View style={styles.filterRow}>
+                   {renderChecklistDropdown("Project Category", "projectCategory", ['Product', 'Non-Product'], "All Project Category")}
+                   {renderChecklistDropdown("Location", "location", branches, "All Location")}
+                 </View>
+                 <View style={styles.filterRow}>
+                   {renderChecklistDropdown("Division", "division", divisions, "All Division")}
+                   {renderChecklistDropdown("Status", "status", statuses, "All Status")}
+                 </View>
               </View>
             )}
             
             {/* Location Info */}
-            {selectedLocation !== 'All' && (
+            {filters.location.length > 0 && (
               <View style={styles.locationInfo}>
                 <Icon name="location-on" size={16} color={COLORS.info} />
                 <Text style={styles.locationInfoText}>
-                  Showing data for <Text style={styles.locationInfoBold}>{selectedLocation}</Text> location
+                  Showing data for <Text style={styles.locationInfoBold}>{filters.location.join(', ')}</Text> location(s)
                 </Text>
-                <TouchableOpacity onPress={() => setSelectedLocation('All')}>
-                  <Text style={styles.showAllText}>Show all</Text>
+                <TouchableOpacity onPress={() => setFilters(prev => ({ ...prev, location: [] }))}>
+                  <Text style={styles.showAllText}>Clear</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -1143,6 +1143,7 @@ const ProjectAllocationScreen = () => {
                       data={paginatedProjects}
                       keyExtractor={(item, index) => item._id || (item as any).id || `project-${index}`}
                       renderItem={renderProjectItem}
+                      scrollEnabled={false}
                       ListEmptyComponent={
                         <View style={styles.emptyContainer}>
                           <Icon name="business" size={48} color={COLORS.gray} />
@@ -1155,15 +1156,10 @@ const ProjectAllocationScreen = () => {
                         </View>
                       }
                       ListFooterComponent={() => renderFooter(hasMoreProjects, loadMoreProjects)}
-                      onEndReached={loadMoreProjects}
-                      onEndReachedThreshold={0.5}
                       initialNumToRender={10}
                       maxToRenderPerBatch={10}
                       windowSize={5}
                       removeClippedSubviews={true}
-                      refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
-                      }
                     />
                   )}
                   
@@ -1172,6 +1168,7 @@ const ProjectAllocationScreen = () => {
                       data={paginatedAllocations}
                       keyExtractor={(item, index) => item._id || (item as any).id || `allocation-${index}`}
                       renderItem={renderAllocationItem}
+                      scrollEnabled={false}
                       ListEmptyComponent={
                         <View style={styles.emptyContainer}>
                           <Icon name="people" size={48} color={COLORS.gray} />
@@ -1184,15 +1181,10 @@ const ProjectAllocationScreen = () => {
                         </View>
                       }
                       ListFooterComponent={() => renderFooter(hasMoreAllocations, loadMoreAllocations)}
-                      onEndReached={loadMoreAllocations}
-                      onEndReachedThreshold={0.5}
                       initialNumToRender={10}
                       maxToRenderPerBatch={10}
                       windowSize={5}
                       removeClippedSubviews={true}
-                      refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
-                      }
                     />
                   )}
                   
@@ -1201,6 +1193,7 @@ const ProjectAllocationScreen = () => {
                       data={paginatedMyAllocations}
                       keyExtractor={(item, index) => item._id || (item as any).id || `my-allocation-${index}`}
                       renderItem={renderMyAllocationItem}
+                      scrollEnabled={false}
                       ListEmptyComponent={
                         <View style={styles.emptyContainer}>
                           <Icon name="person" size={48} color={COLORS.gray} />
@@ -1209,15 +1202,10 @@ const ProjectAllocationScreen = () => {
                         </View>
                       }
                       ListFooterComponent={() => renderFooter(hasMoreMyAllocations, loadMoreMyAllocations)}
-                      onEndReached={loadMoreMyAllocations}
-                      onEndReachedThreshold={0.5}
                       initialNumToRender={10}
                       maxToRenderPerBatch={10}
                       windowSize={5}
                       removeClippedSubviews={true}
-                      refreshControl={
-                        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
-                      }
                     />
                   )}
                 </View>
@@ -1225,7 +1213,7 @@ const ProjectAllocationScreen = () => {
             </View>
           </>
         )}
-      </View>
+      </ScrollView>
       
       {/* Add/Edit Project Modal */}
       <Modal
@@ -1250,6 +1238,22 @@ const ProjectAllocationScreen = () => {
             </View>
             
             <ScrollView style={styles.modalBody}>
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Project Category *</Text>
+                <View style={[styles.pickerWrapper, formErrors.projectCategory && styles.inputError]}>
+                  <Picker
+                    selectedValue={projectForm.projectCategory || 'Product'}
+                    onValueChange={(value) => setProjectForm(prev => ({ ...prev, projectCategory: value }))}
+                    style={styles.picker}
+                    dropdownIconColor={COLORS.primary}
+                  >
+                    <Picker.Item label="Product" value="Product" />
+                    <Picker.Item label="Non-Product" value="Non-Product" />
+                  </Picker>
+                </View>
+                {formErrors.projectCategory && <Text style={styles.errorText}>{formErrors.projectCategory}</Text>}
+              </View>
+
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Division *</Text>
                 <View style={[styles.pickerWrapper, formErrors.division && styles.inputError]}>
@@ -1423,7 +1427,7 @@ const ProjectAllocationScreen = () => {
                   <Icon name="arrow-drop-down" size={24} color={COLORS.gray} />
                 </TouchableOpacity>
                 {showProjectSelectDropdown && (
-                  <View style={styles.dropdownList}>
+                  <ScrollView style={[styles.dropdownList, { maxHeight: 200 }]} nestedScrollEnabled={true}>
                     {getActiveProjectsSorted().map(project => (
                       <TouchableOpacity
                         key={project._id}
@@ -1440,49 +1444,56 @@ const ProjectAllocationScreen = () => {
                         <Text>{project.name} ({project.code})</Text>
                       </TouchableOpacity>
                     ))}
-                  </View>
+                  </ScrollView>
                 )}
               </View>
               
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Employee *</Text>
-                <View style={styles.employeeRow}>
-                  <TouchableOpacity
-                    onPress={() => setShowEmployeeSelectDropdown(!showEmployeeSelectDropdown)}
-                    style={[styles.dropdownButton, { flex: 1 }]}
-                  >
-                    <Text style={styles.dropdownText}>
-                      {allocationForm.selectedEmployeeName || 'Select Employee'}
-                    </Text>
-                    <Icon name="arrow-drop-down" size={24} color={COLORS.gray} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={addEmployeeToList}
-                    disabled={!allocationForm.selectedEmployeeId}
-                    style={[styles.addButtonSmall, !allocationForm.selectedEmployeeId && styles.addButtonDisabled]}
-                  >
-                    <Text style={styles.addButtonSmallText}>Add</Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity
+                  onPress={() => setShowEmployeeSelectDropdown(!showEmployeeSelectDropdown)}
+                  style={styles.dropdownButton}
+                >
+                  <Text style={styles.dropdownText}>
+                    {allocationForm.employeeIds.length > 0
+                      ? `${allocationForm.employeeIds.length} employee(s) selected`
+                      : 'Select Employees'}
+                  </Text>
+                  <Icon name="arrow-drop-down" size={24} color={COLORS.gray} />
+                </TouchableOpacity>
                 {showEmployeeSelectDropdown && (
-                  <View style={styles.dropdownList}>
-                    {getAllEmployeesSorted().map(emp => (
-                      <TouchableOpacity
-                        key={emp.employeeId}
-                        onPress={() => {
-                          setAllocationForm({
-                            ...allocationForm,
-                            selectedEmployeeId: emp.employeeId,
-                            selectedEmployeeName: `${emp.name} (${emp.employeeId})`,
-                          });
-                          setShowEmployeeSelectDropdown(false);
-                        }}
-                        style={styles.dropdownItem}
-                      >
-                        <Text>{emp.name} ({emp.employeeId})</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  <ScrollView style={[styles.dropdownList, { maxHeight: 200 }]} nestedScrollEnabled={true}>
+                    {getAllEmployeesSorted().map(emp => {
+                      const isSelected = allocationForm.employeeIds.includes(emp.employeeId);
+                      return (
+                        <TouchableOpacity
+                          key={emp.employeeId}
+                          onPress={() => {
+                            const newIds = isSelected
+                              ? allocationForm.employeeIds.filter(id => id !== emp.employeeId)
+                              : [...allocationForm.employeeIds, emp.employeeId];
+                            setAllocationForm({
+                              ...allocationForm,
+                              employeeIds: newIds,
+                            });
+                          }}
+                          style={[
+                            styles.dropdownItem,
+                            isSelected && { backgroundColor: COLORS.indigoLight }
+                          ]}
+                        >
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Text style={{ color: COLORS.textPrimary }}>{emp.name} ({emp.employeeId})</Text>
+                            <Icon 
+                              name={isSelected ? "check-box" : "check-box-outline-blank"} 
+                              size={20} 
+                              color={isSelected ? COLORS.primary : COLORS.gray} 
+                            />
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
                 )}
                 
                 {allocationForm.employeeIds.length > 0 && (
@@ -1659,6 +1670,149 @@ const ProjectAllocationScreen = () => {
         </View>
       </Modal>
       
+      {/* Filter Selector Modal */}
+      <Modal
+        visible={!!filterModal?.open}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterModal(null)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}
+          activeOpacity={1}
+          onPress={() => setFilterModal(null)}
+        >
+          <View
+            style={{
+              backgroundColor: COLORS.white,
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              maxHeight: '80%',
+              padding: 16,
+            }}
+            onStartShouldSetResponder={() => true}
+          >
+            {/* Header */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 18, fontWeight: 'bold', color: COLORS.textPrimary }}>
+                Select {filterModal?.label}
+              </Text>
+              <TouchableOpacity onPress={() => setFilterModal(null)}>
+                <Icon name="close" size={24} color={COLORS.gray} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Search Bar */}
+            <View style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: '#F1F5F9',
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              marginBottom: 12,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+            }}>
+              <Icon name="search" size={20} color={COLORS.gray} />
+              <TextInput
+                value={filterSearch}
+                onChangeText={setFilterSearch}
+                placeholder={`Search ${filterModal?.label.toLowerCase()}...`}
+                placeholderTextColor={COLORS.gray}
+                style={{ flex: 1, paddingVertical: 8, paddingHorizontal: 8, color: COLORS.textPrimary, fontSize: 14 }}
+              />
+              {filterSearch !== '' && (
+                <TouchableOpacity onPress={() => setFilterSearch('')}>
+                  <Icon name="close" size={18} color={COLORS.gray} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Quick Actions (Select All / Clear All) */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10, paddingHorizontal: 4 }}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (!filterModal?.key) return;
+                  setFilters(prev => ({ ...prev, [filterModal.key!]: [...filterModal.options] }));
+                }}
+              >
+                <Text style={{ fontSize: 13, color: COLORS.primary, fontWeight: '600' }}>Select All</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  if (!filterModal?.key) return;
+                  setFilters(prev => ({ ...prev, [filterModal.key!]: [] }));
+                }}
+              >
+                <Text style={{ fontSize: 13, color: COLORS.error, fontWeight: '600' }}>Clear All</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Scrollable Checklist */}
+            <FlatList
+              data={(filterModal?.options || []).filter(opt => opt.toLowerCase().includes(filterSearch.toLowerCase()))}
+              keyExtractor={(item, index) => `${item}-${index}`}
+              keyboardShouldPersistTaps="handled"
+              style={{ maxHeight: 300 }}
+              renderItem={({ item }) => {
+                if (!filterModal?.key) return null;
+                const selected = filters[filterModal.key];
+                const isChecked = selected.includes(item);
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      const newSelected = isChecked
+                        ? selected.filter(x => x !== item)
+                        : [...selected, item];
+                      setFilters(prev => ({ ...prev, [filterModal.key!]: newSelected }));
+                    }}
+                    style={{
+                      paddingVertical: 12,
+                      paddingHorizontal: 8,
+                      borderBottomWidth: 1,
+                      borderBottomColor: '#F1F5F9',
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      backgroundColor: isChecked ? '#EEF2FF' : 'transparent',
+                      borderRadius: 6
+                    }}
+                  >
+                    <Text style={{ fontSize: 14, color: COLORS.textPrimary, flex: 1, paddingRight: 8 }}>{item}</Text>
+                    <Icon
+                      name={isChecked ? "check-box" : "check-box-outline-blank"}
+                      size={22}
+                      color={isChecked ? COLORS.primary : COLORS.gray}
+                    />
+                  </TouchableOpacity>
+                );
+              }}
+              ListEmptyComponent={
+                <View style={{ padding: 20, alignItems: 'center' }}>
+                  <Text style={{ color: COLORS.gray, fontSize: 14 }}>No matching options found</Text>
+                </View>
+              }
+            />
+
+            {/* Done Button */}
+            <TouchableOpacity
+              onPress={() => setFilterModal(null)}
+              style={{
+                backgroundColor: COLORS.primary,
+                paddingVertical: 12,
+                borderRadius: 8,
+                alignItems: 'center',
+                marginTop: 12
+              }}
+            >
+              <Text style={{ color: COLORS.white, fontWeight: 'bold', fontSize: 15 }}>
+                Done ({filterModal?.key ? filters[filterModal.key].length : 0} selected)
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
       <CommonFooter 
         companyName="CALDIM ENGINEERING PVT LTD"
         marqueeText="Project Allocation • Work & Productivity • "
@@ -1819,11 +1973,11 @@ const styles = StyleSheet.create({
   filterRow: {
     flexDirection: 'row',
     gap: 12,
-    flexWrap: 'wrap',
+    marginBottom: 12,
   },
   filterItem: {
     flex: 1,
-    minWidth: 160,
+    position: 'relative',
   },
   filterLabel: {
     fontSize: 13,
@@ -1841,7 +1995,6 @@ const styles = StyleSheet.create({
   picker: {
     height: 48,
     color: COLORS.textPrimary,
-    backgroundColor: COLORS.white,
   },
   locationInfo: {
     flexDirection: 'row',

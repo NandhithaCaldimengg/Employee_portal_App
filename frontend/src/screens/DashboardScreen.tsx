@@ -103,9 +103,9 @@ type RootStackParamList = {
   LeaveManagementFolder: undefined;
   PayrollManagementFolder: undefined;
   PerformanceManagementFolder: undefined;
-  ExitManagementFolder: undefined;
   InductionPortal: undefined;
   InductionAdmin: undefined;
+  DocumentTemplates: undefined;
 };
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -263,7 +263,6 @@ const DashboardScreen = () => {
     { name: 'Timesheet', description: 'Log work hours', screen: 'Timesheet', icon: 'clock-outline', iconFamily: 'MaterialCommunityIcons', category: 'Work & Productivity', allowEmployeeRole: true, order: 1 },
     { name: 'Timesheet History', description: 'View past timesheets', screen: 'TimesheetHistory', icon: 'history', iconFamily: 'MaterialIcons', category: 'Work & Productivity', allowEmployeeRole: true, order: 2 },
     { name: 'Attendance Regularization', description: 'Regularize attendance', screen: 'AttendanceRegularization', icon: 'calendar-clock', iconFamily: 'MaterialCommunityIcons', category: 'Work & Productivity', allowEmployeeRole: true, order: 3 },
-    { name: 'Employee Attendance', description: 'Attendance tracking', screen: 'EmployeeAttendance', icon: 'clock-outline', iconFamily: 'MaterialCommunityIcons', category: 'Work & Productivity', permission: 'attendance_access', showForRoles: ['admin', 'hr', 'manager'], order: 4 },
     { name: 'Admin Timesheet', description: 'Review and approve timesheets', screen: 'AdminTimesheet', icon: 'assignment', iconFamily: 'MaterialIcons', category: 'Work & Productivity', permission: 'admin_timesheet_access', showForRoles: ['admin', 'hr', 'manager'], order: 5 },
     { name: 'Timesheet Summary', description: 'Overview of submissions', screen: 'TimesheetSummary', icon: 'assessment', iconFamily: 'MaterialIcons', category: 'Work & Productivity', permission: 'admin_timesheet_access', showForRoles: ['admin', 'hr', 'manager'], order: 6 },
     { name: 'Edit In and Out Time', description: 'Modify attendance timings', screen: 'EditInOutTime', icon: 'clock-edit', iconFamily: 'MaterialCommunityIcons', category: 'Work & Productivity', permission: 'edit_attendance', showForRoles: ['admin', 'hr', 'manager'], order: 7 },
@@ -283,6 +282,7 @@ const DashboardScreen = () => {
     { name: 'Induction Program', description: 'Employee onboarding & refresher', screen: 'InductionPortal', icon: 'sparkles', iconFamily: 'MaterialCommunityIcons', category: 'Company & Resources', allowEmployeeRole: true, showForRoles: ['admin', 'hr', 'manager', 'projectmanager', 'director'], order: 16.5 },
     { name: 'Induction Admin', description: 'Manage induction modules & quiz', screen: 'InductionAdmin', icon: 'account-school', iconFamily: 'MaterialCommunityIcons', category: 'Company & Resources', showForRoles: ['admin', 'hr', 'manager', 'director'], order: 16.6 },
     { name: 'Policy Portal', description: 'Company rules & documents', screen: 'PolicyPortal', icon: 'file-document', iconFamily: 'MaterialCommunityIcons', category: 'Company & Resources', allowEmployeeRole: true, order: 17 },
+    { name: 'Document Templates', description: 'Manage and generate official documents', screen: 'DocumentTemplates', icon: 'file-document-outline', iconFamily: 'MaterialCommunityIcons', category: 'Company & Resources', permission: 'document_templates', showForRoles: ['admin', 'hr', 'director', 'manager', 'projectmanager', 'project_manager'], order: 17.5 },
     { name: 'Resume Repository', description: 'Central resume repository', screen: 'ResumeRepository', icon: 'file-multiple', iconFamily: 'MaterialCommunityIcons', category: 'Company & Resources', permission: 'resume_access', showForRoles: ['admin', 'hr'], order: 18 },
     { name: 'Exit Form', description: 'Submit exit form', screen: 'EmployeeExitForm', icon: 'exit-run', iconFamily: 'MaterialCommunityIcons', category: 'Company & Resources', allowEmployeeRole: true, order: 19 },
     { name: 'Exit Approval', description: 'Review and approve exit forms', screen: 'ExitApproval', icon: 'check-circle', iconFamily: 'MaterialIcons', category: 'Company & Resources', permission: 'exit_approval_access', showForRoles: ['admin', 'hr', 'manager'], order: 20 },

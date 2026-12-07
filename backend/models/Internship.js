@@ -42,6 +42,9 @@ const internshipSchema = new mongoose.Schema({
   endDate: {
     type: Date
   },
+  extendDate: {
+    type: Date
+  },
   status: {
     type: String,
     enum: ['Completed', 'Ongoing', 'Terminated'],
@@ -78,6 +81,16 @@ const internshipSchema = new mongoose.Schema({
     type: String,
     trim: true,
     match: [/^[0-9]{10}$/, 'Phone number must be 10 digits']
+  },
+  emergencyContactPerson: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  emergencyContactPhone: {
+    type: String,
+    trim: true,
+    default: ''
   },
   // Bank Details
   bankName: {

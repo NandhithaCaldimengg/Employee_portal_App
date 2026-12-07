@@ -27,7 +27,7 @@ import {
   CurrencyDollarIcon
 } from "@heroicons/react/24/outline";
 import { Popconfirm } from "antd";
-import { EyeIcon } from "lucide-react";
+import { EyeIcon, Award } from "lucide-react";
 
 const InternReference = () => {
   const [interns, setInterns] = useState([]);
@@ -41,6 +41,8 @@ const InternReference = () => {
   const [viewIntern, setViewIntern] = useState(null);
   const [showViewModal, setShowViewModal] = useState(false);
   const [selectedIntern, setSelectedIntern] = useState(null);
+  const [certificateIntern, setCertificateIntern] = useState(null);
+  const [certImages, setCertImages] = useState({ logo: "", dirSign: "", gmSign: "" });
 
   const [form, setForm] = useState({
     fullName: "",
@@ -52,9 +54,12 @@ const InternReference = () => {
     referenceNote: "",
     startDate: "",
     endDate: "",
+    extendDate: "",
     status: "Completed",
     contactEmail: "",
     contactPhone: "",
+    emergencyContactPerson: "",
+    emergencyContactPhone: "",
     bankName: "",
     accountNumber: "",
     ifscCode: "",
@@ -143,10 +148,11 @@ const InternReference = () => {
     return d.toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' });
   };
 
-  const diffDuration = (start, end) => {
-    if (!start || !end) return "";
+  const diffDuration = (start, end, extend) => {
+    const finalEnd = extend || end;
+    if (!start || !finalEnd) return "";
     const s = new Date(start);
-    const e = new Date(end);
+    const e = new Date(finalEnd);
     const ms = e - s;
     const days = Math.max(0, Math.round(ms / (1000 * 60 * 60 * 24)));
     return `${days} days`;
@@ -184,8 +190,8 @@ const InternReference = () => {
                   <td style="padding: 6px 0; font-weight: 600;">${safe(intern?.mentor)}</td>
                 </tr>
                 <tr>
-                  <td style="padding: 6px 0; color: #6b7280;">Duration</td>
-                  <td style="padding: 6px 0; font-weight: 600;">${diffDuration(intern?.startDate, intern?.endDate)}</td>
+                   <td style="padding: 6px 0; color: #6b7280;">Duration</td>
+                  <td style="padding: 6px 0; font-weight: 600;">${diffDuration(intern?.startDate, intern?.endDate, intern?.extendDate)}</td>
                 </tr>
               </table>
             </div>
@@ -236,6 +242,17 @@ const InternReference = () => {
 
   useEffect(() => {
     loadData();
+    // Pre-tint logo to blue on load for instantaneous rendering in certificate preview
+    const preloadLogo = async () => {
+      try {
+        const logoBase64Url = await toDataURL('/images/steel-logo.png');
+        const blueLogo = await tintLogoToBlue(logoBase64Url, '#1e2b58');
+        setCertImages(prev => ({ ...prev, logo: blueLogo }));
+      } catch (err) {
+        console.error("Failed to pre-tint logo:", err);
+      }
+    };
+    preloadLogo();
   }, []);
 
   const validateForm = () => {
@@ -294,6 +311,7 @@ const InternReference = () => {
         ...form,
         startDate: form.startDate || new Date().toISOString().split('T')[0],
         endDate: form.endDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        extendDate: form.extendDate || null,
         // Convert stipend amount to number if it exists
         stipendAmount: form.stipendAmount ? parseFloat(form.stipendAmount) : null
       };
@@ -316,7 +334,7 @@ const InternReference = () => {
     }
   };
 
-  const handleEdit = (intern) => {
+   const handleEdit = (intern) => {
     setEditingId(intern._id || intern.id);
     setForm({
       fullName: intern.fullName || "",
@@ -328,9 +346,12 @@ const InternReference = () => {
       referenceNote: intern.referenceNote || "",
       startDate: intern.startDate ? new Date(intern.startDate).toISOString().split('T')[0] : "",
       endDate: intern.endDate ? new Date(intern.endDate).toISOString().split('T')[0] : "",
+      extendDate: intern.extendDate ? new Date(intern.extendDate).toISOString().split('T')[0] : "",
       status: intern.status || "Completed",
       contactEmail: intern.contactEmail || "",
       contactPhone: intern.contactPhone || "",
+      emergencyContactPerson: intern.emergencyContactPerson || "",
+      emergencyContactPhone: intern.emergencyContactPhone || "",
       bankName: intern.bankName || "",
       accountNumber: intern.accountNumber || "",
       ifscCode: intern.ifscCode || "",
@@ -372,7 +393,7 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
         .replace(/{{Candidate_Name}}/g, data.fullName || "")
         .replace(/{{Division_Name}}/g, data.division || "")
         .replace(/{{Start_Date}}/g, formatDate(data.startDate))
-        .replace(/{{End_Date}}/g, formatDate(data.endDate));
+        .replace(/{{End_Date}}/g, data.extendDate ? `${formatDate(data.endDate)} (Extended to ${formatDate(data.extendDate)})` : formatDate(data.endDate));
 
     setEmailData({
       to: intern.contactEmail || "",
@@ -490,9 +511,12 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
       referenceNote: "",
       startDate: "",
       endDate: "",
+      extendDate: "",
       status: "Completed",
       contactEmail: "",
       contactPhone: "",
+      emergencyContactPerson: "",
+      emergencyContactPhone: "",
       bankName: "",
       accountNumber: "",
       ifscCode: "",
@@ -571,6 +595,125 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
     });
 
     doc.save("intern_reference_list.pdf");
+  };
+
+  const getCertificateDirectorDetails = (location) => {
+    if (location && location.toLowerCase() === 'chennai') {
+      return {
+        name: 'UVARAJ S',
+        signature: '/signatures/uvaraj-sign.png'
+      };
+    }
+    return {
+      name: 'BALASUBRAMANIYAM G',
+      signature: '/signatures/bala-sign.png'
+    };
+  };
+
+  const formatCertificateDate = (dateString) => {
+    if (!dateString) return '-';
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return dateString;
+    const day = date.getDate().toString().padStart(2, '0');
+    const month = (date.getMonth() + 1).toString().padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}.${month}.${year}`;
+  };
+
+  const toDataURL = (url) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.onload = function() {
+      const reader = new FileReader();
+      reader.onloadend = function() {
+        resolve(reader.result);
+      };
+      reader.readAsDataURL(xhr.response);
+    };
+    xhr.onerror = function() {
+      reject(new Error("Failed to load image: " + url));
+    };
+    xhr.open('GET', url);
+    xhr.responseType = 'blob';
+    xhr.send();
+  });
+
+  const tintLogoToBlue = (base64Str, colorHex) => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        ctx.globalCompositeOperation = "source-in";
+        ctx.fillStyle = colorHex;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL());
+      };
+      img.onerror = () => {
+        resolve(base64Str);
+      };
+      img.src = base64Str;
+    });
+  };
+
+  const handleDownloadCertificate = async (intern) => {
+    try {
+      showNotification("Generating certificate, please wait...", "info");
+      
+      const dirDetails = getCertificateDirectorDetails(intern.workLocation);
+      
+      // Load all three images as base64 data URLs in parallel to guarantee instant rendering and bypass CORS issues
+      const [logoBase64, dirSignBase64, gmSignBase64] = await Promise.all([
+        toDataURL('/images/steel-logo.png').catch(() => '/images/steel-logo.png'),
+        toDataURL(dirDetails.signature).catch(() => dirDetails.signature),
+        toDataURL('/signatures/Arunkumar P Digital sign.jpg').catch(() => '/signatures/Arunkumar P Digital sign.jpg')
+      ]);
+
+      const blueLogo = await tintLogoToBlue(logoBase64, '#1e2b58');
+
+      setCertImages({
+        logo: blueLogo,
+        dirSign: dirSignBase64,
+        gmSign: gmSignBase64
+      });
+      
+      setCertificateIntern(intern);
+
+      // Wait a short moment to let React commit the DOM state update
+      setTimeout(async () => {
+        try {
+          const element = document.getElementById('intern-completion-certificate');
+          if (!element) {
+            showNotification("Certificate template element not found", "error");
+            return;
+          }
+
+          const canvas = await html2canvas(element, {
+            scale: 2, // High resolution crispness
+            useCORS: true,
+            logging: false,
+            backgroundColor: '#ffffff'
+          });
+
+          const imgData = canvas.toDataURL('image/jpeg', 1.0);
+          const pdf = new jsPDF('l', 'mm', 'a4'); // Landscape, millimeters, A4 size
+          pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210);
+
+          const filenameSafe = (intern.fullName || 'Intern_Certificate').replace(/\s+/g, '_');
+          pdf.save(`Internship_Certificate_${filenameSafe}.pdf`);
+          showNotification("Certificate downloaded successfully!");
+        } catch (error) {
+          console.error('Error generating canvas:', error);
+          showNotification("Failed to generate certificate PDF", "error");
+        }
+      }, 600);
+
+    } catch (err) {
+      console.error('Error pre-loading images:', err);
+      showNotification("Failed to load certificate assets", "error");
+    }
   };
 
   // Notification component
@@ -782,6 +925,43 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                           <p className="text-xs text-gray-500">{form.contactPhone.length}/10 digits</p>
                           {errors.contactPhone && <p className="text-red-500 text-sm mt-1">{errors.contactPhone}</p>}
                         </div>
+
+                        <div className="space-y-2 pt-2 border-t border-purple-200/60">
+                          <label className="block text-sm font-semibold text-purple-900">
+                            Emergency Contact Person
+                          </label>
+                          <div className="relative">
+                            <UserIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+                            <input
+                              type="text"
+                              placeholder="Parent / Spouse / Guardian name"
+                              className="w-full border border-gray-300 rounded-lg pl-10 pr-4 py-3 focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all bg-white"
+                              value={form.emergencyContactPerson}
+                              onChange={e => setForm({ ...form, emergencyContactPerson: e.target.value })}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="block text-sm font-semibold text-purple-900">
+                            Emergency Contact Phone <span className="text-gray-500 text-xs">(Max 10 digits)</span>
+                          </label>
+                          <div className="relative">
+                            <PhoneIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+                            <input
+                              type="tel"
+                              placeholder="10-digit emergency phone number"
+                              maxLength={10}
+                              className="w-full border border-gray-300 rounded-lg pl-10 pr-4 py-3 focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-all bg-white"
+                              value={form.emergencyContactPhone}
+                              onChange={e => {
+                                const value = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+                                setForm({ ...form, emergencyContactPhone: value });
+                              }}
+                            />
+                          </div>
+                          <p className="text-xs text-gray-500">{form.emergencyContactPhone.length}/10 digits</p>
+                        </div>
                       </div>
                     </div>
 
@@ -982,6 +1162,21 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                           />
                         </div>
                       </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                        <div className="space-y-2">
+                          <label className="block text-sm font-medium text-gray-700">
+                            Extend Date
+                          </label>
+                          <input
+                            type="date"
+                            className="w-full border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 outline-none transition-all"
+                            value={form.extendDate}
+                            min={form.endDate || form.startDate}
+                            onChange={e => setForm({ ...form, extendDate: e.target.value })}
+                          />
+                        </div>
+                      </div>
                     </div>
 
                     {/* Bank Details */}
@@ -1139,12 +1334,17 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                         <p className="text-xs text-blue-500">Stipend Amount</p>
                         <p className="font-semibold text-gray-900">{viewIntern.stipendAmount ? `₹${viewIntern.stipendAmount}` : '-'}</p>
                       </div>
-                      <div>
+                                             <div>
                         <p className="text-xs text-blue-500">Duration</p>
                         <p className="font-semibold text-gray-900">
                           {viewIntern.startDate ? new Date(viewIntern.startDate).toLocaleDateString() : 'N/A'} - {viewIntern.endDate ? new Date(viewIntern.endDate).toLocaleDateString() : 'N/A'}
+                          {viewIntern.extendDate && (
+                            <span className="text-xs text-indigo-600 block mt-0.5 font-bold">
+                              (Extended to: {new Date(viewIntern.extendDate).toLocaleDateString()})
+                            </span>
+                          )}
                         </p>
-                      </div>
+                      </div>  
                       <div>
                         <p className="text-xs text-blue-500">Status</p>
                         <span className={`text-xs px-2 py-1 rounded-full inline-block font-medium mt-1 ${viewIntern.status === 'Completed' ? 'bg-green-100 text-green-800' :
@@ -1167,6 +1367,14 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                       <div>
                         <p className="text-xs text-purple-500">Phone</p>
                         <p className="font-semibold text-gray-900">{viewIntern.contactPhone || '-'}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-purple-500">Emergency Contact Person</p>
+                        <p className="font-semibold text-gray-900">{viewIntern.emergencyContactPerson || '-'}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-purple-500">Emergency Contact Phone</p>
+                        <p className="font-semibold text-gray-900">{viewIntern.emergencyContactPhone || '-'}</p>
                       </div>
                     </div>
                   </div>
@@ -1197,6 +1405,16 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                       </p>
                     </div>
                   )}
+
+                  <div className="pt-4 border-t border-gray-200 flex justify-end gap-3">
+                    <button
+                      onClick={() => handleDownloadCertificate(viewIntern)}
+                      className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 rounded-lg font-semibold shadow-md transition-all text-sm"
+                    >
+                      <Award className="h-4 w-4" />
+                      Download Completion Certificate
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1333,22 +1551,22 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
       )}
 
       {/* Search and Filter */}
-      <div className="bg-white rounded-xl shadow-md p-2 mb-2 border border-gray-200">
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1 relative">
-            <MagnifyingGlassIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
+      <div className="bg-white/90 backdrop-blur-md rounded-2xl shadow-sm p-5 mb-6 border border-slate-200/80">
+        <div className="flex flex-col md:flex-row gap-4 items-center">
+          <div className="flex-1 relative w-full">
+            <MagnifyingGlassIcon className="absolute left-3.5 top-1/2 transform -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="text"
               placeholder="Search by name, college, department, or mentor..."
-              className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              className="w-full pl-10 pr-4 py-2 text-sm border border-slate-200 bg-slate-50/50 rounded-xl text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all shadow-inner"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
             />
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3 w-full md:w-auto">
             <select
-              className="border border-gray-300 rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              className="border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
               value={filterType}
               onChange={e => setFilterType(e.target.value)}
             >
@@ -1359,7 +1577,7 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
             </select>
 
             <select
-              className="border border-gray-300 rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              className="border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
               value={filterStatus}
               onChange={e => setFilterStatus(e.target.value)}
             >
@@ -1376,26 +1594,27 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                   setFilterType("all");
                   setFilterStatus("all");
                 }}
-                className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2.5 rounded-lg font-medium transition-colors duration-200"
+                className="flex items-center gap-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-sm font-semibold transition-all shadow-sm"
               >
                 <XMarkIcon className="h-4 w-4" />
                 Clear
               </button>
             )}
           </div>
-          <div className="flex gap-3 mt-4 md:mt-0">
+
+          <div className="flex gap-2.5 w-full md:w-auto justify-end">
             <button
               onClick={handleDownloadPDF}
-              className="flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-3 rounded-lg font-medium transition-all duration-200"
+              className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-sm hover:shadow-md"
             >
-              <ArrowDownTrayIcon className="h-5 w-5" />
+              <ArrowDownTrayIcon className="h-4 w-4" />
               Download PDF
             </button>
             <button
               onClick={openAddModal}
-              className="flex items-center gap-2 bg-[#262760] hover:bg-[#1e2050] text-white px-6 py-3 rounded-lg font-medium shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5"
+              className="flex items-center gap-2 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 hover:from-slate-800 hover:to-indigo-900 text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-sm hover:shadow-md transition-all whitespace-nowrap"
             >
-              <PlusIcon className="h-5 w-5" />
+              <PlusIcon className="h-4 w-4" />
               Add New Intern
             </button>
           </div>
@@ -1403,105 +1622,117 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
       </div>
 
       {/* Interns Table */}
-      <div className="bg-white rounded-xl shadow-md overflow-hidden border border-gray-200">
-        <div className="p-4 border-b border-gray-200">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold text-gray-800">
-              Internship List ({filteredInterns.length})
-            </h3>
-            {loading && (
-              <div className="flex items-center gap-2 text-blue-600">
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-                <span className="text-sm">Loading...</span>
-              </div>
-            )}
-          </div>
+      <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-200/80">
+        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+          <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+            Internship List ({filteredInterns.length})
+          </h3>
+          {loading && (
+            <div className="flex items-center gap-2 text-indigo-600 font-medium text-xs">
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-indigo-600"></div>
+              <span>Loading records...</span>
+            </div>
+          )}
         </div>
 
         {loading ? (
-          <div className="p-8 text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-            <p className="mt-2 text-gray-600">Loading intern data...</p>
+          <div className="p-10 text-center text-slate-500 font-medium">
+            <div className="inline-block animate-spin rounded-full h-7 w-7 border-b-2 border-indigo-600 mb-2"></div>
+            <p className="text-sm">Loading intern data...</p>
           </div>
         ) : filteredInterns.length === 0 ? (
-          <div className="p-8 text-center">
-            <AcademicCapIcon className="h-12 w-12 text-gray-400 mx-auto mb-3" />
-            <p className="text-gray-600">No interns found. Add your first intern using the button above!</p>
+          <div className="p-10 text-center text-slate-500">
+            <AcademicCapIcon className="h-12 w-12 text-slate-300 mx-auto mb-3" />
+            <p className="text-sm font-medium">No intern records found matching the criteria.</p>
           </div>
         ) : (
-          <div className="overflow-auto max-h-[600px] border rounded-b-xl custom-scrollbar">
-            <table className="w-full">
-              <thead className="bg-[#262760] text-white sticky top-0 z-10 shadow-sm">
+          <div className="overflow-auto max-h-[600px]">
+            <table className="w-full text-left divide-y divide-slate-100">
+              <thead className="bg-[#262760] text-white sticky top-0 z-10">
                 <tr>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">S.No</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Full Name</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Intern ID</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Degree</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Division</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Location</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Company Mentor</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Stipend (₹)</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Status</th>
-                  <th className="px-6 py-4 text-left text-xs font-medium uppercase tracking-wider whitespace-nowrap bg-[#262760]">Actions</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">S.No</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Full Name</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Intern ID</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Degree</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Division</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Location</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Company Mentor</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Stipend (₹)</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap">Status</th>
+                  <th className="px-6 py-3.5 text-xs font-semibold uppercase tracking-wider whitespace-nowrap text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
+              <tbody className="bg-white divide-y divide-slate-100">
                 {filteredInterns.map((intern, index) => (
-                  <tr key={intern._id || intern.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="px-6 py-4 text-sm text-gray-900">
+                  <tr key={intern._id || intern.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="px-6 py-4 text-sm font-semibold text-slate-500 whitespace-nowrap">
                       {index + 1}
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-gray-900">{intern.fullName || 'N/A'}</div>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-500 text-white flex items-center justify-center font-bold text-xs shadow-sm">
+                          {(intern.fullName || 'I').charAt(0).toUpperCase()}
+                        </div>
+                        <div className="font-semibold text-slate-900 text-sm">{intern.fullName || 'N/A'}</div>
+                      </div>
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-700">
-                      {intern.internId || 'N/A'}
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 font-mono">
+                        {intern.internId || 'N/A'}
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-700">
+                    <td className="px-6 py-4 text-sm font-medium text-slate-700 whitespace-nowrap">
                       {intern.degree || 'N/A'}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-700">
+                    <td className="px-6 py-4 text-sm font-medium text-slate-700 whitespace-nowrap">
                       {intern.division || 'N/A'}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-700">
+                    <td className="px-6 py-4 text-sm font-medium text-slate-600 whitespace-nowrap">
                       {intern.workLocation || 'N/A'}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-700">
+                    <td className="px-6 py-4 text-sm font-medium text-slate-700 whitespace-nowrap">
                       {intern.mentor || 'N/A'}
                     </td>
-                    <td className="px-6 py-4 text-sm text-gray-700">
+                    <td className="px-6 py-4 text-sm font-semibold text-slate-800 whitespace-nowrap">
                       {intern.stipendAmount ? `₹${intern.stipendAmount}` : 'N/A'}
                     </td>
-                    <td className="px-6 py-4">
-                      <span className={`text-xs px-2 py-1 rounded-full inline-block font-medium ${intern.status === 'Completed' ? 'bg-green-100 text-green-800' :
-                        intern.status === 'Ongoing' ? 'bg-yellow-100 text-yellow-800' :
-                          'bg-red-100 text-red-800'
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider border ${intern.status === 'Completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                        intern.status === 'Ongoing' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                          'bg-rose-50 text-rose-700 border-rose-200'
                         }`}>
                         {intern.status || 'N/A'}
                       </span>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex gap-2">
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 justify-center">
                         <button
                           onClick={() => handleOpenEmailModal(intern)}
-                          className="text-indigo-600 hover:text-indigo-800 transition-colors"
+                          className="p-2 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white transition-all shadow-sm"
                           title="Send Letter"
                         >
-                          <PaperAirplaneIcon className="h-5 w-5" />
+                          <PaperAirplaneIcon className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleView(intern)}
-                          className="text-teal-600 hover:text-teal-800 transition-colors"
+                          className="p-2 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition-all shadow-sm"
                           title="View Details"
                         >
-                          <EyeIcon className="h-5 w-5" />
+                          <EyeIcon className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDownloadCertificate(intern)}
+                          className="p-2 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-600 hover:text-white transition-all shadow-sm"
+                          title="Download Certificate"
+                        >
+                          <Award className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => handleEdit(intern)}
-                          className="text-blue-600 hover:text-blue-800 transition-colors"
+                          className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-all shadow-sm"
                           title="Edit"
                         >
-                          <PencilIcon className="h-5 w-5" />
+                          <PencilIcon className="h-4 w-4" />
                         </button>
                         <Popconfirm
                           title="Delete Intern"
@@ -1511,10 +1742,10 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                           cancelText="No"
                         >
                           <button
-                            className="text-red-600 hover:text-red-800 transition-colors"
+                            className="p-2 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-all shadow-sm"
                             title="Delete"
                           >
-                            <TrashIcon className="h-5 w-5" />
+                            <TrashIcon className="h-4 w-4" />
                           </button>
                         </Popconfirm>
                       </div>
@@ -1535,6 +1766,207 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
 
       {/* Hidden PDF Template */}
       <div style={{ position: 'absolute', left: '-9999px', top: 0 }}>
+        {/* Completion Certificate */}
+        {certificateIntern && (() => {
+          const dirDetails = getCertificateDirectorDetails(certificateIntern.workLocation);
+          const divisionText = certificateIntern.division || 'DAS';
+          const startDateText = formatCertificateDate(certificateIntern.startDate);
+          const endDateText = formatCertificateDate(certificateIntern.extendDate || certificateIntern.endDate);
+          
+          return (
+            <div 
+              id="intern-completion-certificate" 
+              className="bg-white relative" 
+              style={{ 
+                width: '1123px', 
+                height: '794px', 
+                backgroundColor: '#ffffff', 
+                fontFamily: 'Georgia, serif', 
+                color: '#2c3e50', 
+                display: 'flex', 
+                flexDirection: 'column', 
+                justifyContent: 'space-between',
+                overflow: 'hidden', 
+                padding: '60px 80px', 
+                boxSizing: 'border-box',
+                border: '18px solid #262760',
+                position: 'relative'
+              }}
+            >
+              {/* Inner gold border */}
+              <div 
+                style={{
+                  position: 'absolute',
+                  top: '12px',
+                  bottom: '12px',
+                  left: '12px',
+                  right: '12px',
+                  border: '2px solid #d4af37',
+                  pointerEvents: 'none'
+                }}
+              />
+
+              {/* Corner ribbons & decorative frames */}
+              <svg 
+                style={{ 
+                  position: 'absolute', 
+                  top: 0, 
+                  left: 0, 
+                  width: '1123px', 
+                  height: '794px', 
+                  pointerEvents: 'none', 
+                  zIndex: 1 
+                }} 
+                viewBox="0 0 1123 794"
+              >
+                {/* Top Right Corner Decoration */}
+                <path d="M 973 0 L 1123 150 L 1123 0 Z" fill="#262760" />
+                <path d="M 943 0 L 1123 180 L 1123 165 L 958 0 Z" fill="#f37021" />
+                <path d="M 913 0 L 1123 210 Q 1060 210 1010 160 Q 960 110 960 50 Z" fill="#d4af37" />
+
+                {/* Bottom Left Corner Decoration */}
+                <path d="M 0 644 L 150 794 L 0 794 Z" fill="#262760" />
+                <path d="M 0 614 L 180 794 L 165 794 L 0 629 Z" fill="#f37021" />
+                <path d="M 0 584 L 210 794 Q 150 794 110 734 Q 70 674 0 644 Z" fill="#d4af37" />
+              </svg>
+
+              {/* Gold Seal/Medal in top-right */}
+              <svg 
+                style={{ 
+                  position: 'absolute', 
+                  top: '40px', 
+                  right: '120px', 
+                  width: '130px', 
+                  height: '170px',
+                  zIndex: 2
+                }} 
+                viewBox="0 0 120 160"
+              >
+                <path d="M 40 90 L 25 150 L 50 140 L 60 90 Z" fill="#d4af37" />
+                <path d="M 80 90 L 95 150 L 70 140 L 60 90 Z" fill="#b8860b" />
+                <circle cx="60" cy="60" r="45" fill="none" stroke="#d4af37" stroke-width="4" opacity="0.3" />
+                <g fill="#d4af37">
+                  <polygon points="60,10 65,25 80,20 75,35 90,40 80,50 90,60 78,65 83,80 68,78 65,93 55,93 52,78 37,80 42,65 30,60 40,50 30,40 45,35 40,20 55,25" />
+                </g>
+                <circle cx="60" cy="60" r="35" fill="url(#goldGradient2)" stroke="#ffffff" stroke-width="2" />
+                <text x="60" y="56" fill="#5c4033" fontSize="10" fontWeight="bold" textAnchor="middle" style={{ fontFamily: 'sans-serif' }}>CALDIM</text>
+                <text x="60" y="68" fill="#5c4033" fontSize="7" fontWeight="bold" textAnchor="middle" style={{ fontFamily: 'sans-serif' }}>OFFICIAL SEAL</text>
+                <defs>
+                  <linearGradient id="goldGradient2" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#ffd700" />
+                    <stop offset="50%" stopColor="#f7c844" />
+                    <stop offset="100%" stopColor="#b8860b" />
+                  </linearGradient>
+                </defs>
+              </svg>
+
+              {/* Header: Logo and Title block */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', zIndex: 2 }}>
+                <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '16px', marginBottom: '20px' }}>
+                  <img 
+                    src={certImages.logo || "/images/steel-logo.png"} 
+                    alt="CALDIM Logo" 
+                    style={{ height: '80px', width: 'auto', transform: 'translateY(10px)', objectFit: 'contain' }} 
+                    crossOrigin="anonymous" 
+                  />
+                  <div className="font-bitsumishi" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', textTransform: 'none', textAlign: 'left' }}>
+                    <span style={{ color: '#1e2b58', fontWeight: 'bold', fontSize: '68px', lineHeight: '1.1', letterSpacing: '0.05em', fontFamily: 'Bitsumishi, sans-serif' }}>CALDIM</span>
+                    <span style={{ fontSize: '16px', fontWeight: 'bold', letterSpacing: '0.18em', color: '#ff8c00', whiteSpace: 'nowrap', marginTop: '8px', textTransform: 'uppercase', fontFamily: 'Bitsumishi, sans-serif' }}>ENGINEERING PRIVATE LIMITED</span>
+                  </div>
+                </div>
+                
+                <h1 style={{ fontSize: '46px', fontWeight: 'bold', color: '#1e2b58', letterSpacing: '4px', margin: 0, textTransform: 'uppercase' }}>
+                  Certificate
+                </h1>
+                <div style={{ width: '380px', height: '3px', backgroundColor: '#1e2b58', margin: '8px 0 4px 0' }} />
+                <h2 style={{ fontSize: '20px', fontWeight: 'normal', color: '#5c6b73', letterSpacing: '5px', margin: 0, textTransform: 'uppercase', fontFamily: 'sans-serif' }}>
+                  Internship Completion
+                </h2>
+              </div>
+
+              {/* Body: Recipient name and description */}
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', width: '100%', zIndex: 2, padding: '0 20px' }}>
+                {/* Trophy Decoration */}
+                <div style={{ marginBottom: '10px' }}>
+                  <svg width="60" height="60" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    {/* Trophy Cup */}
+                    <path d="M16 12 C16 36, 48 36, 48 12 Z" fill="url(#goldGrad)" stroke="#c59b27" strokeWidth="2" />
+                    {/* Trophy Handles */}
+                    <path d="M16 16 H8 C4 16, 4 28, 12 28 H16" fill="none" stroke="#c59b27" strokeWidth="3.5" strokeLinecap="round" />
+                    <path d="M48 16 H56 C60 16, 60 28, 52 28 H48" fill="none" stroke="#c59b27" strokeWidth="3.5" strokeLinecap="round" />
+                    {/* Trophy Stem */}
+                    <path d="M32 36 V48" stroke="#c59b27" strokeWidth="6" strokeLinecap="round" />
+                    {/* Trophy Base */}
+                    <path d="M20 48 H44 L48 54 H16 Z" fill="#3a3010" stroke="#c59b27" strokeWidth="1.5" />
+                    {/* Star detail inside cup */}
+                    <polygon points="32,18 35,24 42,24 37,28 39,34 32,30 25,34 27,28 22,24 29,24" fill="#ffffff" opacity="0.9" />
+                    <defs>
+                      <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#ffd700" />
+                        <stop offset="50%" stopColor="#fcd34d" />
+                        <stop offset="100%" stopColor="#d97706" />
+                      </linearGradient>
+                    </defs>
+                  </svg>
+                </div>
+
+                <span style={{ fontSize: '14px', fontWeight: 'bold', letterSpacing: '3px', color: '#7f8c8d', textTransform: 'uppercase', fontFamily: 'sans-serif', marginBottom: '15px' }}>
+                  This Certificate is Presented To
+                </span>
+                
+                <h3 style={{ fontSize: '38px', fontWeight: 'bold', color: '#1e2b58', margin: '0 0 10px 0', borderBottom: '2.5px solid #262760', paddingBottom: '5px', minWidth: '400px' }}>
+                  {certificateIntern.fullName}
+                </h3>
+
+                <p style={{ fontSize: '16px', lineHeight: '1.8', color: '#2c3e50', margin: '15px 0 0 0', maxWidth: '850px', fontFamily: 'sans-serif' }}>
+                  Who has successfully completed an internship at <span style={{ fontWeight: 'bold', color: '#1e2b58' }}>CALDIM Engineering Pvt. Ltd.</span> in <span style={{ fontWeight: 'bold', color: '#1e2b58' }}>{divisionText} Division</span> from <span style={{ fontWeight: 'bold' }}>{startDateText}</span> to <span style={{ fontWeight: 'bold' }}>{endDateText}</span>.
+                </p>
+                <p style={{ fontSize: '15px', lineHeight: '1.6', color: '#5c6b73', fontStyle: 'italic', margin: '12px 0 0 0', maxWidth: '800px', fontFamily: 'sans-serif' }}>
+                  We appreciate their efforts and wish them success in their future endeavors.
+                </p>
+              </div>
+
+              {/* Signatures block */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 80px', width: '100%', zIndex: 2, boxSizing: 'border-box' }}>
+                {/* Director Sign */}
+                <div style={{ textAlign: 'center', width: '220px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div style={{ height: '55px', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', marginBottom: '8px' }}>
+                    <img 
+                      src={certImages.dirSign || dirDetails.signature} 
+                      alt="Director Signature" 
+                      style={{ maxHeight: '55px', maxWidth: '180px' }} 
+                      crossOrigin="anonymous" 
+                    />
+                  </div>
+                  <div style={{ borderTop: '1.5px solid #2c3e50', width: '100%', paddingTop: '4px', fontWeight: 'bold', fontSize: '13px', color: '#1e2b58', textTransform: 'uppercase', fontFamily: 'sans-serif' }}>
+                    {dirDetails.name}
+                  </div>
+                  <div style={{ fontSize: '10px', color: '#7f8c8d', fontWeight: 'bold', marginTop: '2px', fontFamily: 'sans-serif', letterSpacing: '1px' }}>
+                    DIRECTOR
+                  </div>
+                </div>
+
+                {/* GM Sign */}
+                <div style={{ textAlign: 'center', width: '220px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                  <div style={{ height: '55px', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', marginBottom: '8px' }}>
+                    <img 
+                      src={certImages.gmSign || "/signatures/Arunkumar P Digital sign.jpg"} 
+                      alt="General Manager Signature" 
+                      style={{ maxHeight: '55px', maxWidth: '180px' }} 
+                      crossOrigin="anonymous" 
+                    />
+                  </div>
+                  <div style={{ borderTop: '1.5px solid #2c3e50', width: '100%', paddingTop: '4px', fontWeight: 'bold', fontSize: '13px', color: '#1e2b58', textTransform: 'uppercase', fontFamily: 'sans-serif' }}>
+                    ARUNKUMAR P
+                  </div>
+                  <div style={{ fontSize: '10px', color: '#7f8c8d', fontWeight: 'bold', marginTop: '2px', fontFamily: 'sans-serif', letterSpacing: '1px' }}>
+                    GENERAL MANAGER
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         {/* Page 1: Offer Letter */}
         <div id="intern-offer-letter-p1" className="bg-white relative mx-auto" style={{ width: '794px', height: '1123px', backgroundColor: 'white', fontFamily: 'Arial, sans-serif', color: 'black', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <LetterHeader />
@@ -1561,7 +1993,7 @@ Your internship with CALDIM Engineering Private Limited will commence on {{Start
                 </p>
 
                 <p>
-                  Your internship will commence on <span className="font-bold text-gray-900">{formatDate(selectedIntern?.startDate)}</span> and will continue until <span className="font-bold text-gray-900">{formatDate(selectedIntern?.endDate)}</span>, unless extended or terminated earlier in accordance with the company policies.
+                  Your internship will commence on <span className="font-bold text-gray-900">{formatDate(selectedIntern?.startDate)}</span> and will continue until <span className="font-bold text-gray-900">{formatDate(selectedIntern?.endDate)}</span>{selectedIntern?.extendDate && <span> (Extended to <span className="font-bold text-gray-900">{formatDate(selectedIntern?.extendDate)}</span>)</span>}, unless extended or terminated earlier in accordance with the company policies.
                 </p>
 
                 <p>

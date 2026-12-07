@@ -14,6 +14,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid
 } from 'recharts';
 import { employeeAPI, authAPI } from '../services/api';
+import LoginAnnouncements from '../components/LoginAnnouncements';
 
 // --- Custom hook to get window size ---
 const useWindowSize = () => {
@@ -79,54 +80,105 @@ const CustomizedYAxisTick = (props) => {
 
 // --- Constants ---
 const categoryImages = {
-    'Work & Productivity': 'https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&q=80&w=1000',
-    'Leave Management': 'https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&q=80&w=1000',
-    'Finance & Payroll': 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&q=80&w=1000',
-    'Company & Resources': 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=1000',
-    'Performance Management': 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&q=80&w=1000',
-    'Support Center': 'https://images.unsplash.com/photo-1521898284481-a5ec348cb555?auto=format&fit=crop&q=80&w=1000'
+    'Work & Productivity': '/images/modules/work-productivity.png',
+    'Leave Management': '/images/modules/leave-management.png',
+    'Finance & Payroll': '/images/modules/finance-payroll.png',
+    'Company & Resources': 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=1000',
+    'Performance Management': '/images/modules/performance-management.png',
+    'Support Center': '/images/modules/support-center.png'
+};
+
+const getCategoryStyles = (category) => {
+    const styles = {
+        'Work & Productivity': {
+            iconBg: 'bg-cyan-50 text-cyan-600 group-hover:bg-cyan-600 group-hover:text-white',
+            badgeBg: 'bg-cyan-50 text-cyan-700 border-cyan-100',
+            hoverBorder: 'hover:border-cyan-200 hover:shadow-cyan-100/50'
+        },
+        'Leave Management': {
+            iconBg: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
+            badgeBg: 'bg-emerald-50 text-emerald-700 border-emerald-100',
+            hoverBorder: 'hover:border-emerald-200 hover:shadow-emerald-100/50'
+        },
+        'Finance & Payroll': {
+            iconBg: 'bg-amber-50 text-amber-600 group-hover:bg-amber-600 group-hover:text-white',
+            badgeBg: 'bg-amber-50 text-amber-700 border-amber-100',
+            hoverBorder: 'hover:border-amber-200 hover:shadow-amber-100/50'
+        },
+        'Company & Resources': {
+            iconBg: 'bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white',
+            badgeBg: 'bg-purple-50 text-purple-700 border-purple-100',
+            hoverBorder: 'hover:border-purple-200 hover:shadow-purple-100/50'
+        },
+        'Performance Management': {
+            iconBg: 'bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white',
+            badgeBg: 'bg-rose-50 text-rose-700 border-rose-100',
+            hoverBorder: 'hover:border-rose-200 hover:shadow-rose-100/50'
+        },
+        'Support Center': {
+            iconBg: 'bg-teal-50 text-teal-600 group-hover:bg-teal-600 group-hover:text-white',
+            badgeBg: 'bg-teal-50 text-teal-700 border-teal-100',
+            hoverBorder: 'hover:border-teal-200 hover:shadow-teal-100/50'
+        }
+    };
+    return styles[category] || {
+        iconBg: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600 group-hover:text-white',
+        badgeBg: 'bg-indigo-50 text-indigo-700 border-indigo-100',
+        hoverBorder: 'hover:border-indigo-200 hover:shadow-indigo-100/50'
+    };
 };
 
 const CategoryCard = ({ category, modules, onViewDetails, images }) => {
     const [isExpanded, setIsExpanded] = useState(false);
     const displayModules = isExpanded ? modules : modules.slice(0, 4);
+    const styles = getCategoryStyles(category);
 
     return (
-        <div className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 flex flex-col h-full">
-            <div className="h-40 overflow-hidden relative group">
-                <div className="absolute inset-0 bg-blue-900/20 group-hover:bg-transparent transition-colors z-10" />
+        <div className={`bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col h-full overflow-hidden group/card ${styles.hoverBorder}`}>
+            <div className="h-40 overflow-hidden relative">
+                <div className="absolute inset-0 bg-slate-900/10 group-hover/card:bg-slate-900/0 transition-colors z-10" />
                 <img
                     src={images[category] || 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=1000'}
                     alt={category}
-                    className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-500"
+                    className="w-full h-full object-cover transform scale-100 group-hover/card:scale-105 transition-transform duration-700 ease-out"
                 />
-                <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/80 to-transparent z-20">
-                    <h3 className="text-white font-bold text-lg">{category}</h3>
+                <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-slate-900/90 via-slate-900/40 to-transparent z-20">
+                    <h3 className="text-white font-extrabold text-lg tracking-wide">{category}</h3>
+                    <span className="text-[10px] font-bold text-blue-200 uppercase tracking-wider">{modules.length} modules</span>
                 </div>
             </div>
-            <div className="p-5 flex-1 flex flex-col">
-                <ul className="space-y-3 flex-1">
+            <div className="p-4 flex-1 flex flex-col justify-between">
+                <ul className="space-y-2 flex-1">
                     {displayModules.map((mod, mIdx) => (
                         <li key={mIdx}>
                             <Link
                                 to={mod.path}
-                                className="flex items-center text-gray-600 hover:text-blue-600 transition-colors group"
+                                className="flex items-center p-2 rounded-xl text-gray-700 hover:bg-slate-50 border border-transparent hover:border-slate-100 transition-all duration-200 group"
                             >
-                                <mod.icon className="h-4 w-4 mr-2 text-gray-400 group-hover:text-blue-500" />
-                                <span className="text-sm font-medium">{mod.name}</span>
+                                <div className={`p-1.5 rounded-lg mr-3 transition-all duration-300 ${styles.iconBg} shadow-sm`}>
+                                    <mod.icon className="h-4 w-4" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <div className="text-xs font-bold text-gray-800 truncate group-hover:text-indigo-950">{mod.name}</div>
+                                    {mod.description && (
+                                        <div className="text-[10px] text-gray-400 truncate group-hover:text-gray-500">{mod.description}</div>
+                                    )}
+                                </div>
+                                <ChevronRightIcon className="h-3 w-3 text-gray-300 opacity-0 group-hover:opacity-100 group-hover:text-gray-400 transition-all transform translate-x-[-4px] group-hover:translate-x-0 ml-1" />
                             </Link>
                         </li>
                     ))}
-                    {modules.length > 4 && (
-                        <li
-                            className="text-xs text-blue-500 font-medium pt-2 cursor-pointer hover:text-blue-700 hover:underline"
+                </ul>
+                {modules.length > 4 && (
+                    <div className="pt-3 mt-3 border-t border-slate-50">
+                        <button
+                            className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold text-center text-slate-500 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 transition-colors"
                             onClick={() => setIsExpanded(!isExpanded)}
                         >
-                            {isExpanded ? 'Show less' : `+ ${modules.length - 4} more items`}
-                        </li>
-                    )}
-                </ul>
-
+                            {isExpanded ? 'Show Less' : `+ ${modules.length - 4} More Modules`}
+                        </button>
+                    </div>
+                )}
             </div>
         </div>
     );
@@ -172,6 +224,53 @@ const ProjectDashboard = () => {
         if (!permissions.includes('holiday_allowance')) permissions.push('holiday_allowance');
         if (!permissions.includes('holiday_working_request')) permissions.push('holiday_working_request');
     }
+
+    const dailyQuotesList = useMemo(() => [
+        {
+            thought: "Daily Thought: Innovation begins when you question the status quo and strive for cleaner, smarter engineering solutions.",
+            quote: "Engineering is not merely knowing and being knowledgeable; it is also a willingness to create and innovate.",
+            author: "James Kip Finch"
+        },
+        {
+            thought: "Daily Thought: Dedication and persistence pave the way for extraordinary achievements in every project.",
+            quote: "Success is not final, failure is not fatal: it is the courage to continue that counts.",
+            author: "Winston Churchill"
+        },
+        {
+            thought: "Daily Thought: Pay attention to details; precision and craftsmanship reflect our commitment to excellence.",
+            quote: "Quality means doing it right when no one is looking.",
+            author: "Henry Ford"
+        },
+        {
+            thought: "Daily Thought: Strive for continuous learning and value creation. Empowering others elevates the whole team.",
+            quote: "Strive not to be a success, but rather to be of value to your team and society.",
+            author: "Albert Einstein"
+        },
+        {
+            thought: "Daily Thought: Collaboration brings out the best in us. Diverse perspectives drive breakthrough ideas.",
+            quote: "Teamwork makes the dream work. Together, every challenge becomes an opportunity.",
+            author: "John C. Maxwell"
+        },
+        {
+            thought: "Daily Thought: Take bold initiative today. Action is the bridge between vision and reality.",
+            quote: "The way to get started is to quit talking and begin doing.",
+            author: "Walt Disney"
+        },
+        {
+            thought: "Daily Thought: Consistent daily improvements yield massive, sustainable long-term success.",
+            quote: "Small daily improvements over time lead to stunning, long-term achievements.",
+            author: "Robin Sharma"
+        }
+    ], []);
+
+    const currentDailyQuote = useMemo(() => {
+        const now = new Date();
+        const startOfYear = new Date(now.getFullYear(), 0, 0);
+        const diff = now - startOfYear;
+        const oneDay = 1000 * 60 * 60 * 24;
+        const dayOfYear = Math.floor(diff / oneDay);
+        return dailyQuotesList[dayOfYear % dailyQuotesList.length];
+    }, [dailyQuotesList]);
 
     // Set greeting based on time
     useEffect(() => {
@@ -222,7 +321,7 @@ const ProjectDashboard = () => {
         fetchStats();
     }, []);
 
-    const policyModuleName = role === 'admin' ? 'Policy Portal' : 'Policy';
+    const policyModuleName = 'Caldim Policies';
     const modules = [
         // Timesheet
         { name: 'Timesheet', description: 'Log work hours', path: '/timesheet', icon: ClockIcon, permission: 'timesheet_access', allowEmployeeRole: true, category: 'Work & Productivity' },
@@ -299,11 +398,15 @@ const ProjectDashboard = () => {
         { name: 'Asset Management', description: 'Manage assigned assets', path: '/asset-management', icon: BriefcaseIcon, allowEmployeeRole: true, category: 'Company & Resources' },
 
         { name: 'Unified Hub Calendar', description: 'View holidays & celebrations', path: '/calendar-master', icon: CalendarIcon, permission: 'celebration_view', allowEmployeeRole: true, category: 'Work & Productivity' },
-        { name: 'Office Sync', description: 'Sync biometric/office logs', path: '/office-sync', icon: BuildingOfficeIcon, permission: 'office_sync_access', allowEmployeeRole: true, category: 'Work & Productivity' },
+        { name: 'My Profile', description: 'View & update personal profile', path: '/my-profile', icon: UserIcon, allowEmployeeRole: true, category: 'Company & Resources' },
+        { name: 'Payroll History', description: 'Past payroll logs', path: '/payroll/history', icon: BanknotesIcon, permission: 'payroll_access', allowEmployeeRole: true, category: 'Finance & Payroll' },
+        { name: 'Referral Bonus', description: 'Referral bonus tracking', path: '/payroll/referral-bonus', icon: BanknotesIcon, permission: 'referral_bonus', showForRoles: ['admin', 'hr', 'finance'], category: 'Finance & Payroll' },
+        { name: 'Performance Pay', description: 'Performance pay details', path: '/performance/performance-pay', icon: StarIcon, permission: 'performance_pay', showForRoles: ['admin', 'hr', 'director'], category: 'Performance Management' },
+        { name: 'Promotion History', description: 'Track employee promotions', path: '/performance/promotion-history', icon: StarIcon, permission: 'promotion_history', showForRoles: ['admin', 'hr'], category: 'Performance Management' },
 
         // Support Center
-        { name: 'Raise Tickets', description: 'Submit a support ticket', path: '/support/raise-ticket', icon: ClipboardDocumentCheckIcon, permission: 'raise_ticket_access', allowEmployeeRole: true, category: 'Support Center' },
-        { name: 'Support Dashboard', description: 'Overview of support requests', path: '/admin/support/dashboard', icon: DocumentChartBarIcon, permission: 'support_dashboard_access', showForRoles: ['admin', 'hr'], category: 'Support Center' },
+        { name: 'Raise Ticket', description: 'Submit a support ticket', path: '/support/raise-ticket', icon: ClipboardDocumentCheckIcon, permission: 'raise_ticket_access', allowEmployeeRole: true, category: 'Support Center' },
+        { name: 'Support Dashboard', description: 'Overview of support requests', path: '/admin/support/dashboard', icon: DocumentChartBarIcon, permission: 'support_dashboard_access', showForRoles: ['admin', 'hr', 'it_admin'], category: 'Support Center' },
     ];
 
     const visibleModules = useMemo(() => {
@@ -319,7 +422,12 @@ const ProjectDashboard = () => {
 
             // 2. Role Check (Secondary Safeguard)
             if (m.showForRoles && !m.showForRoles.includes(role)) {
-                if (role !== 'admin' && role !== 'director' && role !== 'manager' && m.allowEmployeeRole !== true) return false;
+                const isITAdmin = role === 'it_admin' || /IT Admin/i.test(user.designation || '');
+                if (isITAdmin && m.showForRoles.includes('it_admin')) {
+                    // Allow IT Admin
+                } else if (role !== 'admin' && role !== 'director' && role !== 'manager' && m.allowEmployeeRole !== true) {
+                    return false;
+                }
             }
 
             // 3. Employee Specific Check
@@ -477,28 +585,32 @@ const ProjectDashboard = () => {
         </div>
     ));
 
-    const ModuleCard = ({ module }) => (
-        <Link
-            to={module.path}
-            className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-all duration-300 transform hover:-translate-y-1 flex flex-col h-full"
-        >
-            <div className="flex items-start mb-4">
-                <div className="p-3 rounded-full bg-indigo-50 mr-4">
-                    <module.icon className="h-6 w-6 text-indigo-600" />
+    const ModuleCard = ({ module }) => {
+        const styles = getCategoryStyles(module.category);
+        return (
+            <Link
+                to={module.path}
+                className={`bg-white p-6 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-300 transform hover:-translate-y-1 flex flex-col h-full group ${styles.hoverBorder}`}
+            >
+                <div className="flex items-start mb-4">
+                    <div className={`p-3 rounded-xl mr-4 transition-colors duration-300 ${styles.iconBg}`}>
+                        <module.icon className="h-6 w-6" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <h3 className="text-base font-bold text-gray-900 mb-1 truncate group-hover:text-indigo-950">{module.name}</h3>
+                        <p className="text-xs text-gray-500 line-clamp-2">{module.description}</p>
+                    </div>
+                    <ChevronRightIcon className="h-5 w-5 text-gray-300 ml-2 group-hover:text-gray-400 group-hover:translate-x-1 transition-transform" />
                 </div>
-                <div className="flex-1">
-                    <h3 className="text-lg font-semibold text-gray-900 mb-1">{module.name}</h3>
-                    <p className="text-sm text-gray-600">{module.description}</p>
+                <div className="mt-auto pt-4 border-t border-gray-50 flex items-center justify-between">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md border ${styles.badgeBg}`}>
+                        {module.category}
+                    </span>
+                    <span className="text-xs font-semibold text-gray-400 group-hover:text-gray-600 transition-colors">Open Page →</span>
                 </div>
-                <ChevronRightIcon className="h-5 w-5 text-gray-400 ml-2" />
-            </div>
-            <div className="mt-auto pt-4 border-t border-gray-100">
-                <span className="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-1 rounded">
-                    {module.category}
-                </span>
-            </div>
-        </Link>
-    );
+            </Link>
+        );
+    };
 
 
 
@@ -710,40 +822,64 @@ const ProjectDashboard = () => {
     return (
         <div className="min-h-screen bg-gray-50 font-sans">
             {/* Hero Section */}
-            <div className="relative h-[400px] w-full overflow-hidden">
+            <div className="relative min-h-[440px] w-full overflow-hidden flex flex-col justify-between">
                 <div className="absolute inset-0">
                     <img
-                        src="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=2000"
+                        src="/images/hero-bg.png"
                         alt="Hero Background"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-fill opacity-90"
+                        onError={(e) => {
+                            e.target.onerror = null;
+                            e.target.src = "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=2000";
+                        }}
                     />
-                    <div className="absolute inset-0 bg-[#262760] opacity-65" />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#0A0F2C]/85 via-[#1A237E]/70 to-[#4A148C]/55" />
                 </div>
 
-                <div className="relative z-10 container mx-auto px-6 h-full flex flex-col md:flex-row items-center justify-between py-10 md:py-0">
+                {/* Company Branding Overlay at Top Center */}
+                <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-20 flex items-center gap-3 bg-white/10 backdrop-blur-md px-6 py-2 rounded-full border border-white/20 shadow-xl">
+                    <img src="/images/steel-logo.png" alt="CALDIM" className="h-7 w-auto object-contain" />
+                    <div className="text-left flex flex-col">
+                        <span className="text-white font-extrabold text-base leading-none tracking-wider">CALDIM</span>
+                        <span className="text-[10px] font-bold tracking-[0.18em] text-[#ff8c00] uppercase mt-0.5">ENGINEERING PVT. LTD.</span>
+                    </div>
+                </div>
+
+                <div className="relative z-10 container mx-auto px-6 pt-12 pb-6 flex flex-col md:flex-row items-center justify-between">
                     <div className="max-w-2xl animate-fade-in-up w-full md:w-7/12">
-                        <h1 className="text-3xl md:text-4xl font-stylish text-white mb-5 tracking-tight">
+                        <h1 className="text-3xl md:text-4xl font-stylish text-white mb-2 tracking-tight">
                             {greeting}, {user.name?.split(' ')[0] || 'Employee'}!
                         </h1>
-                        <p className="text-xl text-blue-100 mb-8">
-                            Welcome to the Employee Portal. Find everything you need to manage your work, benefits, and more.
+                        <p className="text-base text-blue-100 mb-5">
+                            Welcome! Find everything you need to manage your work, benefits, and more.
                         </p>
 
-                        {/* Search Bar */}
-                        <div className="relative max-w-xl mb-8">
-                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                                <MagnifyingGlassIcon className="h-5 w-5 text-gray-400" />
+                        {/* Daily Thought & Quote - Larger Size Asymmetric Curved Ribbon */}
+                        <div className="mb-6 max-w-2xl p-6 rounded-tl-[2rem] rounded-br-[2rem] rounded-tr-2xl rounded-bl-2xl bg-gradient-to-r from-amber-500/20 via-indigo-900/40 to-blue-950/60 backdrop-blur-md border-l-4 border-amber-400 border-t border-b border-r border-amber-300/30 shadow-2xl text-white relative overflow-hidden group">
+                            {/* Decorative Corner Glow */}
+                            <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-full blur-2xl pointer-events-none" />
+
+                            <div className="flex items-center gap-2 mb-3 pb-2.5 border-b border-white/15">
+                                <SparklesIcon className="h-5 w-5 text-amber-300 animate-pulse" />
+                                <span className="font-extrabold text-xs uppercase tracking-wider text-amber-300">
+                                    Thought & Quote of the Day
+                                </span>
                             </div>
-                            <input
-                                type="text"
-                                className="block w-full pl-11 pr-4 py-4 bg-white/95 backdrop-blur rounded-xl text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-400 shadow-xl transition-all"
-                                placeholder="Search for tools, forms, or policies..."
-                                value={searchTerm}
-                                maxLength={30}
-                                onChange={(e) => {
-                                    setSearchTerm(e.target.value);
-                                }}
-                            />
+
+                            <div className="space-y-3 relative z-10">
+                                <p className="text-sm font-semibold text-amber-100 leading-relaxed">
+                                    <span className="text-amber-300 font-bold uppercase tracking-wider text-xs bg-amber-500/25 px-2.5 py-0.5 rounded mr-1.5 border border-amber-400/30">
+                                        Insight
+                                    </span>
+                                    {currentDailyQuote.thought}
+                                </p>
+                                <blockquote className="italic text-sm text-white/95 leading-relaxed font-serif pt-1 pl-3 border-l-2 border-amber-300/70">
+                                    "{currentDailyQuote.quote}"
+                                    <span className="not-italic font-sans text-xs text-amber-300 font-bold ml-2.5">
+                                        — {currentDailyQuote.author}
+                                    </span>
+                                </blockquote>
+                            </div>
                         </div>
                     </div>
 
@@ -751,8 +887,20 @@ const ProjectDashboard = () => {
                     <div className="w-full md:w-4/12 mt-8 md:mt-0 animate-fade-in-up delay-200">
                         <div className="bg-white/10 backdrop-blur-md rounded-2xl p-6 border border-white/10 shadow-xl text-white transform hover:scale-105 transition-all duration-300">
                             <div className="flex items-center mb-6 border-b border-white/10 pb-4">
-                                <div className="h-14 w-14 rounded-full bg-gradient-to-r from-blue-400 to-purple-500 flex items-center justify-center text-xl font-bold border-2 border-white/30 mr-4 shadow-lg">
-                                    {user.name ? user.name.charAt(0).toUpperCase() : <UserIcon className="h-8 w-8 text-white" />}
+                                {/* Employee Passport Size Photo Frame (3.5 x 4.5 cm / 3:4 aspect ratio) */}
+                                <div className="w-[70px] h-[90px] rounded-lg border-2 border-white/40 shadow-md mr-4 bg-slate-900 flex-shrink-0 overflow-hidden relative group">
+                                    {profile?.profilePicture || profile?.photo || user?.profilePicture || user?.photo ? (
+                                        <img
+                                            src={profile?.profilePicture || profile?.photo || user?.profilePicture || user?.photo}
+                                            alt={user.name || 'Passport Photo'}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    ) : (
+                                        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-blue-600 to-indigo-800 text-white">
+                                            <span className="text-2xl font-bold">{user.name ? user.name.charAt(0).toUpperCase() : 'E'}</span>
+                                            <span className="text-[9px] uppercase tracking-wider opacity-80 mt-0.5">Photo</span>
+                                        </div>
+                                    )}
                                 </div>
                                 <div>
                                     <h3 className="font-serif font-bold text-xl text-white tracking-wide">{user.name || 'Employee'}</h3>
@@ -777,10 +925,15 @@ const ProjectDashboard = () => {
                         </div>
                     </div>
                 </div>
+
+                {/* Live Scrolling Announcement Ticker */}
+                <div className="relative z-20 w-full">
+                    <LoginAnnouncements mode="ticker" />
+                </div>
             </div>
 
             {/* Main Content */}
-            <div className="container mx-auto px-6 py-8 -mt-10 relative z-20">
+            <div className="container mx-auto px-6 py-8 relative z-20">
                 {error && (
                     <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
                         <p className="text-red-700">{error}</p>

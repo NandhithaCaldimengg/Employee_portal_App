@@ -31,46 +31,77 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
 
   const toInputDate = (d) => {
     if (!d) return '';
+    const s = String(d).trim();
+    const m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    const m2 = s.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})$/);
+    if (m2) return `${m2[1]}-${m2[2]}-${m2[3]}`;
     const date = new Date(d);
-    if (isNaN(date.getTime())) {
-      const s = String(d);
-      const p = s.split('T')[0];
-      if (/^\d{4}-\d{2}-\d{2}$/.test(p)) return p;
-      return '';
+    if (!isNaN(date.getTime())) {
+      const y = date.getFullYear();
+      const mo = String(date.getMonth() + 1).padStart(2, '0');
+      const da = String(date.getDate()).padStart(2, '0');
+      return `${y}-${mo}-${da}`;
     }
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const da = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${da}`;
+    return s;
   };
 
   const toDisplayDate = (d) => {
     if (!d) return '';
+    const s = String(d).trim();
+    let p = s.split('T')[0];
+    const m = p.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+    const m2 = p.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
+    if (m2) return `${m2[1]}-${m2[2]}-${m2[3]}`;
     const date = new Date(d);
-    if (isNaN(date.getTime())) {
-      const s = String(d);
-      const p = s.split('T')[0];
-      const m = p.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (m) return `${m[3]}-${m[2]}-${m[1]}`;
-      const m2 = p.match(/^(\d{2})-(\d{2})-(\d{4})$/);
-      if (m2) return p;
-      return '';
+    if (!isNaN(date.getTime())) {
+      const y = date.getFullYear();
+      const mo = String(date.getMonth() + 1).padStart(2, '0');
+      const da = String(date.getDate()).padStart(2, '0');
+      return `${da}-${mo}-${y}`;
     }
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const da = String(date.getDate()).padStart(2, '0');
-    return `${da}-${m}-${y}`;
+    return p;
   };
 
   const toDbDate = (d) => {
     if (!d) return '';
     const s = String(d).trim();
-    const m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    const m = s.match(/^(\d{2})[-/.](\d{2})[-/.](\d{4})$/);
     if (m) return `${m[3]}-${m[2]}-${m[1]}`;
-    const m2 = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (m2) return s;
-    return '';
+    const m2 = s.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})$/);
+    if (m2) return `${m2[1]}-${m2[2]}-${m2[3]}`;
+    const date = new Date(d);
+    if (!isNaN(date.getTime())) {
+      return date.toISOString().split('T')[0];
+    }
+    return s; // Fallback to raw string, let backend reject it if invalid
   };
+  const calculateAge = (dob) => {
+    if (!dob) return '';
+    let birthDate = new Date(dob);
+    if (isNaN(birthDate.getTime())) {
+      const s = String(dob).trim();
+      const parts = s.split(/[-/.]/);
+      if (parts.length === 3) {
+        if (parts[0].length === 4) {
+          birthDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+        } else if (parts[2].length === 4) {
+          birthDate = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+        }
+      }
+    }
+    if (isNaN(birthDate.getTime())) return '';
+
+    const today = new Date();
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const m = today.getMonth() - birthDate.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+      age--;
+    }
+    return age >= 0 ? `${age} yrs` : '';
+  };
+
   const parseAddress = (addr) => {
     if (!addr || typeof addr !== 'string') {
       return { line: '', city: '', state: '', pincode: '' };
@@ -94,6 +125,80 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
     }
     return { line, city, state, pincode };
   };
+
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [removeProfilePicture, setRemoveProfilePicture] = useState(false);
+
+  const [bloodGroupOptions, setBloodGroupOptions] = useState([
+    { value: '', label: 'Select Blood Group' },
+    { value: 'A+', label: 'A+' },
+    { value: 'A-', label: 'A-' },
+    { value: 'B+', label: 'B+' },
+    { value: 'B-', label: 'B-' },
+    { value: 'O+', label: 'O+' },
+    { value: 'O-', label: 'O-' },
+    { value: 'AB+', label: 'AB+' },
+    { value: 'AB-', label: 'AB-' },
+    { value: 'A1B+', label: 'A1B+' },
+    { value: 'A1B-', label: 'A1B-' }
+  ]);
+  const [showAddBloodGroup, setShowAddBloodGroup] = useState(false);
+  const [newBloodGroup, setNewBloodGroup] = useState('');
+
+  const [designationOptions, setDesignationOptions] = useState([
+    { value: '', label: 'Select Designation' },
+    { value: 'Managing Director (MD)', label: 'Managing Director (MD)' },
+    { value: 'General Manager (GM)', label: 'General Manager (GM)' },
+    { value: 'Branch Manager', label: 'Branch Manager' },
+    { value: 'Admin Manager', label: 'Admin Manager' },
+    { value: 'Sr.Admin Manager', label: 'Sr.Admin Manager' },
+    { value: 'Office Assistant', label: 'Office Assistant' },
+    { value: 'IT Admin', label: 'IT Admin' },
+    { value: 'Trainee', label: 'Trainee' },
+    { value: 'System Engineer', label: 'System Engineer' },
+    { value: 'Asst System Engineer', label: 'Asst System Engineer' },
+    { value: 'Sr.Engineer', label: 'Sr.Engineer' },
+    { value: 'Jr.Engineer', label: 'Jr.Engineer' },
+    { value: 'Project Manager', label: 'Project Manager' },
+    { value: 'Sr Project Manager', label: 'Sr Project Manager' },
+    { value: 'Asst Project Manager', label: 'Asst Project Manager' },
+    { value: 'Delivery Manager', label: 'Delivery Manager' },
+    { value: 'Sr Team Lead', label: 'Sr Team Lead' },
+    { value: 'Team Lead', label: 'Team Lead' },
+    { value: 'Jr Team Lead', label: 'Jr Team Lead' },
+    { value: 'Software Developer', label: 'Software Developer' },
+    { value: 'HR Executive', label: 'HR Executive' },
+    { value: 'Accountant', label: 'Accountant' },
+    { value: 'Sales Executive', label: 'Sales Executive' },
+    { value: 'Marketing Manager', label: 'Marketing Manager' },
+    { value: 'Operations Manager', label: 'Operations Manager' },
+    { value: 'Technical Support', label: 'Technical Support' },
+    { value: 'Network Engineer', label: 'Network Engineer' },
+    { value: 'Sr. Modeler', label: 'Sr. Modeler' },
+    { value: 'Jr. Modeler', label: 'Jr. Modeler' },
+    { value: 'Sr. Checker', label: 'Sr. Checker' },
+    { value: 'Jr. Checker', label: 'Jr. Checker' },
+    { value: 'Detailer', label: 'Detailer' },
+    { value: 'Sr. Detailer', label: 'Sr. Detailer' },
+    { value: 'Jr. Detailer', label: 'Jr. Detailer' },
+    { value: 'Modeler', label: 'Modeler' }
+  ]);
+  const [showAddDesignation, setShowAddDesignation] = useState(false);
+  const [newDesignation, setNewDesignation] = useState('');
+
+  const [divisionOptions, setDivisionOptions] = useState([
+    { value: '', label: 'Select Division' },
+    { value: 'SDS', label: 'SDS' },
+    { value: 'TEKLA', label: 'TEKLA' },
+    { value: 'DAS(Software)', label: 'DAS(Software)' },
+    { value: 'DDS(Manufacturing)', label: 'DDS(Manufacturing)' },
+    { value: 'Electrical', label: 'Electrical' },
+    { value: 'HR/Admin', label: 'HR/Admin' },
+    { value: 'Engineering Services', label: 'Engineering Services' }
+  ]);
+  const [showAddDivision, setShowAddDivision] = useState(false);
+  const [newDivision, setNewDivision] = useState('');
 
   const [formData, setFormData] = useState({
     // Personal Information
@@ -126,6 +231,8 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
     email: '',
     officialEmail: '',
     guardianName: '',
+    photo: '',
+    profilePicture: '',
 
     // Identification
     pan: '',
@@ -264,71 +371,11 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
     return Object.keys(cleaned).length === 0;
   };
 
-  // Designation options - CORRECTED NAME
-  const designationOptions = [
-    { value: '', label: 'Select Designation' },
-    { value: 'Managing Director (MD)', label: 'Managing Director (MD)' },
-    { value: 'General Manager (GM)', label: 'General Manager (GM)' },
-    { value: 'Branch Manager', label: 'Branch Manager' },
-    { value: 'Admin Manager', label: 'Admin Manager' },
-    { value: 'Sr.Admin Manager', label: 'Sr.Admin Manager' },
-    { value: 'Office Assistant', label: 'Office Assistant' },
-    { value: 'IT Admin', label: 'IT Admin' },
-    { value: 'Trainee', label: 'Trainee' },
-    { value: 'System Engineer', label: 'System Engineer' },
-    { value: 'Asst System Engineer', label: 'Asst System Engineer' },
-    { value: 'Sr.Engineer', label: 'Sr.Engineer' },
-    { value: 'Jr.Engineer', label: 'Jr.Engineer' },
-    { value: 'Project Manager', label: 'Project Manager' },
-    { value: 'Sr Project Manager', label: 'Sr Project Manager' },
-    { value: 'Asst Project Manager', label: 'Asst Project Manager' },
-    { value: 'Sr Team Lead', label: 'Sr Team Lead' },
-    { value: 'Team Lead', label: 'Team Lead' },
-    { value: 'Jr Team Lead', label: 'Jr Team Lead' },
-    { value: 'Software Developer', label: 'Software Developer' },
-    { value: 'HR Executive', label: 'HR Executive' },
-    { value: 'Accountant', label: 'Accountant' },
-    { value: 'Sales Executive', label: 'Sales Executive' },
-    { value: 'Marketing Manager', label: 'Marketing Manager' },
-    { value: 'Operations Manager', label: 'Operations Manager' },
-    { value: 'Technical Support', label: 'Technical Support' },
-    { value: 'Network Engineer', label: 'Network Engineer' },
-    { value: 'Sr. Modeler', label: 'Sr. Modeler' },
-    { value: 'Jr. Modeler', label: 'Jr. Modeler' },
-    { value: 'Sr. Checker', label: 'Sr. Checker' },
-    { value: 'Jr. Checker', label: 'Jr. Checker' },
-    { value: 'Detailer', label: 'Detailer' },
-    { value: 'Sr. Detailer', label: 'Sr. Detailer' },
-    { value: 'Jr. Detailer', label: 'Jr. Detailer' },
-    { value: 'Modeler', label: 'Modeler' },
-  ];
 
-  // Blood group options
-  const bloodGroupOptions = [
-    { value: '', label: 'Select Blood Group' },
-    { value: 'A+', label: 'A+' },
-    { value: 'A-', label: 'A-' },
-    { value: 'B+', label: 'B+' },
-    { value: 'B-', label: 'B-' },
-    { value: 'O+', label: 'O+' },
-    { value: 'O-', label: 'O-' },
-    { value: 'AB+', label: 'AB+' },
-    { value: 'AB-', label: 'AB-' },
-    { value: 'A1B+', label: 'A1B+' },
-    { value: 'A1B-', label: 'A1B-' }
-  ];
 
-  // Division options
-  const divisionOptions = [
-    { value: '', label: 'Select Division' },
-    { value: 'SDS', label: 'SDS' },
-    { value: 'TEKLA', label: 'TEKLA' },
-    { value: 'DAS(Software)', label: 'DAS(Software)' },
-    { value: 'DDS(Manufacturing)', label: 'DDS(Manufacturing)' },
-    { value: 'Electrical', label: 'Electrical' },
-    { value: 'HR/Admin', label: 'HR/Admin' },
-    { value: 'Engineering Services', label: 'Engineering Services' }
-  ];
+
+
+  // Division options state is defined above
 
   // Location options
   const locationOptions = [
@@ -401,6 +448,40 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
 
   useEffect(() => {
     if (employee) {
+      setSelectedFile(null);
+      setRemoveProfilePicture(false);
+      setPreviewUrl(employee.profilePicture || employee.photo || '');
+
+      if (employee.bloodGroup) {
+        const bgVal = employee.bloodGroup.trim().toUpperCase();
+        setBloodGroupOptions(prev => {
+          if (bgVal && !prev.some(opt => opt.value === bgVal)) {
+            return [...prev, { value: bgVal, label: bgVal }];
+          }
+          return prev;
+        });
+      }
+
+      if (employee.designation) {
+        const desVal = employee.designation.trim();
+        setDesignationOptions(prev => {
+          if (desVal && !prev.some(opt => opt.value === desVal)) {
+            return [...prev, { value: desVal, label: desVal }];
+          }
+          return prev;
+        });
+      }
+
+      if (employee.division) {
+        const divVal = employee.division.trim();
+        setDivisionOptions(prev => {
+          if (divVal && !prev.some(opt => opt.value === divVal)) {
+            return [...prev, { value: divVal, label: divVal }];
+          }
+          return prev;
+        });
+      }
+
       const perm = parseAddress(employee.permanentAddress);
       const curr = parseAddress(employee.currentAddress);
       const mappedData = {
@@ -432,6 +513,8 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
         email: employee.email || '',
         officialEmail: employee.officialEmail || '',
         guardianName: employee.guardianName || '',
+        photo: employee.photo || employee.profilePicture || '',
+        profilePicture: employee.profilePicture || employee.photo || '',
 
         // Identification
         pan: employee.pan || '',
@@ -584,7 +667,30 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
       updatedData.highestQualification = newValue;
     }
 
-
+    // Calculate current experience when dateOfJoining changes
+    if (field === 'dateOfJoining' && newValue) {
+      const today = new Date();
+      const joiningDate = new Date(newValue);
+      const experienceInMilliseconds = today - joiningDate;
+      const experienceInYears = experienceInMilliseconds / (1000 * 60 * 60 * 24 * 365.25);
+      if (experienceInYears > 0) {
+        const years = Math.floor(experienceInYears);
+        const months = Math.floor((experienceInYears - years) * 12);
+        let experienceText = '';
+        if (years > 0) {
+          experienceText += `${years} year${years > 1 ? 's' : ''}`;
+        }
+        if (months > 0) {
+          experienceText += `${years > 0 ? ' ' : ''}${months} month${months > 1 ? 's' : ''}`;
+        }
+        if (!experienceText) {
+          experienceText = 'Less than 1 month';
+        }
+        updatedData.currentExperience = experienceText;
+      } else {
+        updatedData.currentExperience = '0 years';
+      }
+    }
 
     // Update marital status in state when formData changes
     if (field === 'maritalStatus') {
@@ -594,6 +700,48 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
     setFormData(updatedData);
     const err = validateField(field, updatedData[field]);
     setErrors((prev) => ({ ...prev, [field]: err }));
+  };
+
+  const handleSaveBloodGroup = () => {
+    const val = newBloodGroup.trim().toUpperCase();
+    if (!val) return;
+    setBloodGroupOptions(prev => {
+      if (!prev.some(opt => opt.value === val)) {
+        return [...prev, { value: val, label: val }];
+      }
+      return prev;
+    });
+    handleInputChange('bloodGroup', val);
+    setShowAddBloodGroup(false);
+    setNewBloodGroup('');
+  };
+
+  const handleSaveDesignation = () => {
+    const val = newDesignation.trim();
+    if (!val) return;
+    setDesignationOptions(prev => {
+      if (!prev.some(opt => opt.value === val)) {
+        return [...prev, { value: val, label: val }];
+      }
+      return prev;
+    });
+    handleInputChange('designation', val);
+    setShowAddDesignation(false);
+    setNewDesignation('');
+  };
+
+  const handleSaveDivision = () => {
+    const val = newDivision.trim();
+    if (!val) return;
+    setDivisionOptions(prev => {
+      if (!prev.some(opt => opt.value === val)) {
+        return [...prev, { value: val, label: val }];
+      }
+      return prev;
+    });
+    handleInputChange('division', val);
+    setShowAddDivision(false);
+    setNewDivision('');
   };
 
   const handleOrganizationChange = (index, field, value) => {
@@ -653,16 +801,36 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
   const handleSubmit = (e) => {
     e.preventDefault();
 
+    // Clean and normalize previous organizations
+    const cleanOrganizations = (organizations || [])
+      .filter(org => org && (org.organization || org.designation || org.role))
+      .map(org => ({
+        organization: String(org.organization || '').trim(),
+        designation: String(org.designation || org.role || '').trim(),
+        position: String(org.designation || org.role || '').trim(),
+        startDate: toDbDate(org.startDate),
+        endDate: toDbDate(org.endDate)
+      }));
+
     // Prepare final data
     const finalData = {
       ...formData,
       dateOfBirth: toDbDate(formData.dateOfBirth),
       originalDateOfBirth: toDbDate(formData.originalDateOfBirth),
+      dateOfJoining: toDbDate(formData.dateOfJoining),
+      exitDate: toDbDate(formData.exitDate),
+      lastWorkingDay: toDbDate(formData.lastWorkingDay),
       name: formData.name || formData.employeename,
       employeename: formData.employeename || formData.name,
       qualification: formData.qualification || formData.highestQualification,
       highestQualification: formData.highestQualification || formData.qualification,
-      previousOrganizations: organizations
+      designation: formData.designation || formData.role || formData.position,
+      position: formData.position || formData.designation || formData.role,
+      contactNumber: formData.contactNumber || formData.mobileNo,
+      mobileNo: formData.contactNumber || formData.mobileNo,
+      emergencyContact: formData.emergencyContact || formData.emergencyMobileNo,
+      emergencyMobileNo: formData.emergencyContact || formData.emergencyMobileNo,
+      previousOrganizations: cleanOrganizations
     };
 
     const formErrors = validateForm(finalData);
@@ -671,10 +839,30 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
       return;
     }
 
-    onSubmit(finalData);
+    const payload = new FormData();
+    Object.keys(finalData).forEach(key => {
+      if (key === 'photo') return;
+      if (key === 'previousOrganizations') {
+        payload.append(key, JSON.stringify(finalData[key] || []));
+      } else if (finalData[key] !== null && finalData[key] !== undefined) {
+        payload.append(key, finalData[key]);
+      }
+    });
+
+    if (selectedFile) {
+      payload.append('profilePictureFile', selectedFile);
+    } else if (removeProfilePicture) {
+      payload.append('removeProfilePicture', 'true');
+      payload.append('profilePicture', '');
+    }
+
+    onSubmit(payload);
 
     if (!isModal) {
       // Reset form if not in modal mode
+      setSelectedFile(null);
+      setPreviewUrl('');
+      setRemoveProfilePicture(false);
       setCurrentStep(1);
       setMaritalStatus('single');
       setOrganizations([{ organization: '', designation: '', startDate: '', endDate: '' }]);
@@ -738,9 +926,7 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
           >
             {step}
           </button>
-          {step < 3 && (
-            <div className={`w-16 h-1 mx-2 ${currentStep > step ? 'bg-blue-600' : 'bg-gray-300'}`} />
-          )}
+          {step < 3 && <div className="w-12 h-1 bg-gray-200 mx-2" />}
         </div>
       ))}
     </div>
@@ -768,24 +954,93 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
   );
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-      {!isModal && renderStepLabels()}
+    <div className="space-y-6">
+      {renderStepIndicator()}
 
-      <form onSubmit={handleSubmit} className="p-4 lg:p-6">
-        {/* Step 1: Personal Information */}
+      <form onSubmit={handleSubmit} className="space-y-6">
         {currentStep === 1 && (
-          <div className="space-y-6">
-            <h3 className="text-lg lg:text-xl font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <UserIcon className="h-6 w-6 text-blue-600" />
-              Personal Information
-            </h3>
-
+          <div className="space-y-6 animate-fade-in">
             {/* Basic Information */}
             <div className={`rounded-lg p-5 ${sectionColors.personal.bg} border ${sectionColors.personal.border}`}>
               <div className="flex items-center mb-4">
                 <UserIcon className={`h-5 w-5 ${sectionColors.personal.icon} mr-2`} />
                 <h4 className={`font-medium ${sectionColors.personal.title}`}>Basic Information</h4>
               </div>
+
+              {/* Passport Size Photo Upload */}
+              <div className="mb-6 p-4 bg-white rounded-xl border border-blue-200 shadow-sm flex flex-col sm:flex-row items-center gap-6">
+                <div className="flex flex-col items-center">
+                  <span className="text-xs font-bold text-blue-900 uppercase tracking-wider mb-2">Passport Photo (3.5 × 4.5 cm)</span>
+                  <div className="w-[105px] h-[135px] border-2 border-dashed border-blue-400 rounded-lg overflow-hidden bg-slate-100 flex items-center justify-center relative group shadow-inner">
+                    {(previewUrl || formData.profilePicture) && !removeProfilePicture ? (
+                      <img
+                        src={previewUrl || formData.profilePicture}
+                        alt="Passport Size Photo"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="text-center p-2">
+                        <UserIcon className="h-10 w-10 text-gray-400 mx-auto mb-1" />
+                        <span className="text-[10px] text-gray-500 font-medium leading-tight block">No Photo Selected</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-2 text-center sm:text-left">
+                  <h5 className="text-sm font-semibold text-gray-800">Upload Employee Passport Photo</h5>
+                  <p className="text-xs text-gray-500 max-w-md">
+                    Please upload a clear, front-facing passport size photograph. Supported formats: JPG, JPEG, PNG, WEBP (Max 5MB).
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <label className="cursor-pointer inline-flex items-center px-4 py-2 bg-[#262760] text-white text-xs font-semibold rounded-lg hover:bg-[#1f204d] transition-colors shadow-sm">
+                      <span>Choose Passport Photo</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/jpg,image/png,image/webp"
+                        className="hidden"
+                        onClick={(e) => { e.target.value = null; }}
+                        onChange={(e) => {
+                          const file = e.target.files[0];
+                          if (file) {
+                            const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+                            if (!allowedTypes.includes(file.type.toLowerCase())) {
+                              alert('Please select a valid image format (JPG, JPEG, PNG, WEBP).');
+                              return;
+                            }
+                            if (file.size > 5 * 1024 * 1024) {
+                              alert('Image file size should be less than 5MB');
+                              return;
+                            }
+                            setSelectedFile(file);
+                            setPreviewUrl(URL.createObjectURL(file));
+                            setRemoveProfilePicture(false);
+                          }
+                        }}
+                      />
+                    </label>
+                    {((previewUrl || formData.profilePicture) && !removeProfilePicture) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFile(null);
+                          setPreviewUrl('');
+                          setRemoveProfilePicture(true);
+                          setFormData(prev => ({
+                            ...prev,
+                            photo: '',
+                            profilePicture: ''
+                          }));
+                        }}
+                        className="text-xs text-red-600 hover:text-red-800 font-semibold px-3 py-2 border border-red-200 rounded-lg bg-red-50 hover:bg-red-100 transition-colors"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Employee ID <span className="text-red-600">*</span></label>
@@ -835,32 +1090,34 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
                 </div>
 
                  <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Date of Birth <span className="text-red-600">*</span></label>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-sm font-medium text-gray-700">Date of Birth <span className="text-red-600">*</span></label>
+                    {calculateAge(formData.dateOfBirth) && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 border border-blue-200">
+                        Age: {calculateAge(formData.dateOfBirth)}
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
                     placeholder="DD-MM-YYYY"
                     value={formData.dateOfBirth}
                     onChange={(e) => {
-                      const selectedDate = new Date(e.target.value);
-                      if (!isNaN(selectedDate.getTime()) && e.target.value.length === 10) {
-                        const today = new Date();
-                        const age = today.getFullYear() - selectedDate.getFullYear();
-                        const monthDiff = today.getMonth() - selectedDate.getMonth();
-                        const actualAge = monthDiff < 0 || (monthDiff === 0 && today.getDate() < selectedDate.getDate()) ? age - 1 : age;
-
-                        if (actualAge < 18) {
+                      const selectedVal = e.target.value;
+                      handleInputChange('dateOfBirth', selectedVal);
+                      const ageStr = calculateAge(selectedVal);
+                      if (ageStr) {
+                        const numAge = parseInt(ageStr);
+                        if (numAge < 18) {
                           setErrors(prev => ({ ...prev, dateOfBirth: 'Must be at least 18 years old' }));
                         } else {
                           setErrors(prev => ({ ...prev, dateOfBirth: '' }));
                         }
+                      } else if (selectedVal && selectedVal.length >= 10) {
+                        setErrors(prev => ({ ...prev, dateOfBirth: 'Invalid Date (Format: DD-MM-YYYY)' }));
                       } else {
-                        if (e.target.value.length >= 10) {
-                          setErrors(prev => ({ ...prev, dateOfBirth: 'Invalid Date (Format: DD-MM-YYYY)' }));
-                        } else {
-                          setErrors(prev => ({ ...prev, dateOfBirth: '' }));
-                        }
+                        setErrors(prev => ({ ...prev, dateOfBirth: '' }));
                       }
-                      handleInputChange('dateOfBirth', e.target.value);
                     }}
                     required
                     className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.dateOfBirth ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
@@ -903,19 +1160,59 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Blood Group <span className="text-red-600">*</span></label>
-                  <select
-                    value={formData.bloodGroup}
-                    onChange={(e) => handleInputChange('bloodGroup', e.target.value)}
-                    required
-                    className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.bloodGroup ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
-                  >
-                    {bloodGroupOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="block text-sm font-medium text-gray-700">Blood Group <span className="text-red-600">*</span></label>
+                    {!showAddBloodGroup && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddBloodGroup(true)}
+                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                      >
+                        <PlusIcon className="w-3.5 h-3.5" /> Add Custom
+                      </button>
+                    )}
+                  </div>
+                  {showAddBloodGroup ? (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="E.G., A1B+"
+                        value={newBloodGroup}
+                        onChange={(e) => setNewBloodGroup(e.target.value)}
+                        className="flex-1 px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveBloodGroup}
+                        className="px-4 py-2.5 bg-gradient-to-r from-blue-500 to-indigo-500 text-white rounded-lg text-sm font-semibold hover:opacity-95 transition-opacity"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddBloodGroup(false);
+                          setNewBloodGroup('');
+                        }}
+                        className="px-4 py-2.5 bg-gray-100 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-200 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={formData.bloodGroup}
+                      onChange={(e) => handleInputChange('bloodGroup', e.target.value)}
+                      required
+                      className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.bloodGroup ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
+                    >
+                      {bloodGroupOptions.map(option => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {errors.bloodGroup && <p className="text-xs text-red-600 mt-1">{errors.bloodGroup}</p>}
                 </div>
 
@@ -1292,38 +1589,120 @@ const EmployeeForm = ({ employee, onSubmit, onCancel, isModal = false }) => {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Designation <span className="text-red-600">*</span>
-                  </label>
-                  <select
-                    value={formData.designation}
-                    onChange={(e) => handleInputChange('designation', e.target.value)}
-                    required
-                    className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.designation ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
-                  >
-                    {designationOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="block text-sm font-medium text-gray-700">
+                      Designation <span className="text-red-600">*</span>
+                    </label>
+                    {!showAddDesignation && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddDesignation(true)}
+                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                      >
+                        <PlusIcon className="w-3.5 h-3.5" /> Add Custom
+                      </button>
+                    )}
+                  </div>
+                  {showAddDesignation ? (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="E.G., Team Lead"
+                        value={newDesignation}
+                        onChange={(e) => setNewDesignation(e.target.value)}
+                        className="flex-1 px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveDesignation}
+                        className="px-4 py-2.5 bg-gradient-to-r from-blue-500 to-indigo-500 text-white rounded-lg text-sm font-semibold hover:opacity-95 transition-opacity"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddDesignation(false);
+                          setNewDesignation('');
+                        }}
+                        className="px-4 py-2.5 bg-gray-100 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-200 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={formData.designation}
+                      onChange={(e) => handleInputChange('designation', e.target.value)}
+                      required
+                      className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.designation ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
+                    >
+                      {designationOptions.map(option => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {errors.designation && <p className="text-xs text-red-600 mt-1">{errors.designation}</p>}
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Division <span className="text-red-600">*</span></label>
-                  <select
-                    value={formData.division}
-                    onChange={(e) => handleInputChange('division', e.target.value)}
-                    required
-                    className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.division ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
-                  >
-                    {divisionOptions.map(option => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="block text-sm font-medium text-gray-700">
+                      Division <span className="text-red-600">*</span>
+                    </label>
+                    {!showAddDivision && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddDivision(true)}
+                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                      >
+                        <PlusIcon className="w-3.5 h-3.5" /> Add Custom
+                      </button>
+                    )}
+                  </div>
+                  {showAddDivision ? (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="E.G., Support"
+                        value={newDivision}
+                        onChange={(e) => setNewDivision(e.target.value)}
+                        className="flex-1 px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveDivision}
+                        className="px-4 py-2.5 bg-gradient-to-r from-blue-500 to-indigo-500 text-white rounded-lg text-sm font-semibold hover:opacity-95 transition-opacity"
+                      >
+                        Add
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddDivision(false);
+                          setNewDivision('');
+                        }}
+                        className="px-4 py-2.5 bg-gray-100 text-gray-700 rounded-lg text-sm font-semibold hover:bg-gray-200 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={formData.division}
+                      onChange={(e) => handleInputChange('division', e.target.value)}
+                      required
+                      className={`w-full px-3 py-2.5 border rounded-lg focus:outline-none transition-colors text-sm bg-white ${errors.division ? 'border-red-500 focus:ring-2 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500'}`}
+                    >
+                      {divisionOptions.map(option => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {errors.division && <p className="text-xs text-red-600 mt-1">{errors.division}</p>}
                 </div>
 
