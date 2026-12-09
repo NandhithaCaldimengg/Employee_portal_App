@@ -12,6 +12,7 @@ import {
   Alert,
   TextInput,
   RefreshControl,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
@@ -19,7 +20,7 @@ import { Picker } from '@react-native-picker/picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import RNFS from 'react-native-fs';
 import FileViewer from 'react-native-file-viewer';
-import { employeeAPI } from '../services/api';
+import { employeeAPI, BASE_URL } from '../services/api';
 import CommonHeader from '../components/CommonHeader';
 import CommonFooter from '../components/CommonFooter';
 
@@ -98,6 +99,8 @@ interface Employee {
   employeeId?: string;
   name?: string;
   email?: string;
+  personalEmail?: string;
+  officialEmail?: string;
   mobileNo?: string;
   contactNumber?: string;
   division?: string;
@@ -134,6 +137,8 @@ interface Employee {
   bankName?: string;
   bankAccount?: string;
   ifsc?: string;
+  profilePicture?: string;
+  photo?: string;
   previousOrganizations?: Array<{
     organization: string;
     designation: string;
@@ -157,10 +162,13 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
     employeeId: '',
     name: '',
     email: '',
+    personalEmail: '',
+    officialEmail: '',
     mobileNo: '',
     division: '',
     designation: '',
     location: '',
+    branch: '',
     status: 'Active',
     gender: '',
     dateOfBirth: '',
@@ -173,6 +181,7 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
     highestQualification: '',
     dateOfJoining: '',
     previousExperience: '',
+    currentExperience: '',
     bankName: '',
     bankAccount: '',
     ifsc: '',
@@ -190,10 +199,13 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
         employeeId: employee.employeeId || '',
         name: employee.name || '',
         email: employee.email || '',
+        personalEmail: employee.personalEmail || '',
+        officialEmail: employee.officialEmail || '',
         mobileNo: employee.mobileNo || employee.contactNumber || '',
         division: employee.division || '',
         designation: employee.designation || employee.role || employee.position || '',
-        location: employee.location || employee.branch || '',
+        location: employee.location || '',
+        branch: employee.branch || '',
         status: employee.status || 'Active',
         gender: employee.gender || '',
         dateOfBirth: employee.dateOfBirth || employee.dob || '',
@@ -206,6 +218,7 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
         highestQualification: employee.highestQualification || employee.qualification || '',
         dateOfJoining: employee.dateOfJoining || employee.dateofjoin || '',
         previousExperience: employee.previousExperience || employee.experience || '',
+        currentExperience: employee.currentExperience || '',
         bankName: employee.bankName || '',
         bankAccount: employee.bankAccount || '',
         ifsc: employee.ifsc || '',
@@ -223,10 +236,13 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
       employeeId: '',
       name: '',
       email: '',
+      personalEmail: '',
+      officialEmail: '',
       mobileNo: '',
       division: '',
       designation: '',
       location: '',
+      branch: '',
       status: 'Active',
       gender: '',
       dateOfBirth: '',
@@ -239,6 +255,7 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
       highestQualification: '',
       dateOfJoining: '',
       previousExperience: '',
+      currentExperience: '',
       bankName: '',
       bankAccount: '',
       ifsc: '',
@@ -387,6 +404,27 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
                 placeholderTextColor={COLORS.gray}
               />
               {errors.email ? <Text style={{ color: COLORS.error, fontSize: 11, marginTop: 2 }}>{errors.email}</Text> : null}
+            </View>
+
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '500', color: COLORS.gray, marginBottom: 4 }}>Official Email</Text>
+              <TextInput
+                value={formData.officialEmail}
+                onChangeText={(value) => handleChange('officialEmail', value)}
+                placeholder="Enter official email"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={{
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  borderRadius: 8,
+                  padding: 12,
+                  fontSize: 14,
+                  backgroundColor: COLORS.white,
+                  color: COLORS.textPrimary,
+                }}
+                placeholderTextColor={COLORS.gray}
+              />
             </View>
 
             <View style={{ marginBottom: 12 }}>
@@ -556,6 +594,44 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
               />
             </View>
 
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '500', color: COLORS.gray, marginBottom: 4 }}>Previous Experience</Text>
+              <TextInput
+                value={formData.previousExperience}
+                onChangeText={(value) => handleChange('previousExperience', value)}
+                placeholder="e.g. 2 years"
+                style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, fontSize: 14, backgroundColor: COLORS.white, color: COLORS.textPrimary }}
+                placeholderTextColor={COLORS.gray}
+              />
+            </View>
+
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '500', color: COLORS.gray, marginBottom: 4 }}>Current Experience</Text>
+              <TextInput
+                value={formData.currentExperience}
+                onChangeText={(value) => handleChange('currentExperience', value)}
+                placeholder="e.g. 1 year 6 months"
+                style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, fontSize: 14, backgroundColor: COLORS.white, color: COLORS.textPrimary }}
+                placeholderTextColor={COLORS.gray}
+              />
+            </View>
+
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '500', color: COLORS.gray, marginBottom: 4 }}>Status</Text>
+              <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.dropdownBg }}>
+                <Picker
+                  selectedValue={formData.status}
+                  onValueChange={(value) => handleChange('status', value)}
+                  style={{ height: 50, color: COLORS.dropdownText }}
+                  dropdownIconColor={COLORS.primary}
+                >
+                  <Picker.Item label="Active" value="Active" color={COLORS.dropdownText} />
+                  <Picker.Item label="Inactive" value="Inactive" color={COLORS.dropdownText} />
+                  <Picker.Item label="Exited" value="Exited" color={COLORS.dropdownText} />
+                </Picker>
+              </View>
+            </View>
+
             {/* Bank Information */}
             <Text style={{ fontSize: 16, fontWeight: '600', color: COLORS.textPrimary, marginTop: 16, marginBottom: 12 }}>Bank Information</Text>
 
@@ -613,6 +689,17 @@ const EmployeeFormModal = ({ visible, onClose, employee, onSubmit }: any) => {
                   backgroundColor: COLORS.white,
                   color: COLORS.textPrimary,
                 }}
+                placeholderTextColor={COLORS.gray}
+              />
+            </View>
+
+            <View style={{ marginBottom: 12 }}>
+              <Text style={{ fontSize: 12, fontWeight: '500', color: COLORS.gray, marginBottom: 4 }}>Branch</Text>
+              <TextInput
+                value={formData.branch}
+                onChangeText={(value) => handleChange('branch', value)}
+                placeholder="Enter branch name"
+                style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, padding: 12, fontSize: 14, backgroundColor: COLORS.white, color: COLORS.textPrimary }}
                 placeholderTextColor={COLORS.gray}
               />
             </View>
@@ -994,6 +1081,46 @@ const EmployeeManagementScreen = () => {
     }
   };
 
+  const getEmployeePhotoUri = (emp?: Employee | null): string | null => {
+    const raw = (emp?.profilePicture || emp?.photo || '').trim();
+    if (!raw) return null;
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:image/')) {
+      return raw;
+    }
+    const cleanPath = raw.startsWith('/') ? raw : `/${raw}`;
+    return `${BASE_URL}${cleanPath}`;
+  };
+
+  const renderEmployeeAvatar = (emp?: Employee | null, size = 36, fontSize = 14) => {
+    const photoUri = getEmployeePhotoUri(emp);
+    const initial = emp?.name ? emp.name.trim().charAt(0).toUpperCase() : 'E';
+    return (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 6,
+          backgroundColor: '#312E81',
+          justifyContent: 'center',
+          alignItems: 'center',
+          overflow: 'hidden',
+        }}
+      >
+        {photoUri ? (
+          <Image
+            source={{ uri: photoUri }}
+            style={{ width: '100%', height: '100%' }}
+            resizeMode="cover"
+          />
+        ) : (
+          <Text style={{ fontSize, fontWeight: '700', color: COLORS.white }}>
+            {initial}
+          </Text>
+        )}
+      </View>
+    );
+  };
+
   const renderViewModal = () => {
     if (!viewingEmployee) return null;
 
@@ -1009,10 +1136,8 @@ const EmployeeManagementScreen = () => {
             {/* Header */}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: COLORS.border, backgroundColor: COLORS.primary, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={{ width: 50, height: 50, borderRadius: 12, backgroundColor: COLORS.secondary, justifyContent: 'center', alignItems: 'center', marginRight: 12 }}>
-                  <Text style={{ fontSize: 20, fontWeight: 'bold', color: COLORS.white }}>
-                    {viewingEmployee.name ? viewingEmployee.name.charAt(0).toUpperCase() : 'E'}
-                  </Text>
+                <View style={{ marginRight: 12 }}>
+                  {renderEmployeeAvatar(viewingEmployee, 50, 20)}
                 </View>
                 <View>
                   <Text style={{ fontSize: 18, fontWeight: 'bold', color: COLORS.white }}>{viewingEmployee.name}</Text>
@@ -1039,51 +1164,49 @@ const EmployeeManagementScreen = () => {
                   <Text style={{ fontSize: 18, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 8 }}>Personal Information</Text>
                 </View>
 
-                <View style={{ backgroundColor: '#EFF6FF', borderRadius: 12, padding: 16 }}>
+                <View style={{ backgroundColor: '#EFF6FF', borderRadius: 12, padding: 12 }}>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Employee ID</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.employeeId || '-'}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Gender</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.gender || '-'}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Date of Birth</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{formatDate(viewingEmployee.dateOfBirth || viewingEmployee.dob)}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Qualification</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.qualification || viewingEmployee.highestQualification || '-'}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Blood Group</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.bloodGroup || '-'}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Marital Status</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary, textTransform: 'capitalize' } as any}>{viewingEmployee.maritalStatus || '-'}</Text>
-                    </View>
-                    {viewingEmployee.maritalStatus === 'married' && (
-                      <>
-                        <View style={{ width: '50%', padding: 4 }}>
-                          <Text style={{ fontSize: 11, color: COLORS.gray }}>Spouse Name</Text>
-                          <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.spouseName || '-'}</Text>
+                    {[
+                      { label: 'EMPLOYEE ID', value: viewingEmployee.employeeId || '-' },
+                      { label: 'GENDER', value: viewingEmployee.gender || '-' },
+                      { label: 'DATE OF BIRTH', value: formatDate(viewingEmployee.dateOfBirth || viewingEmployee.dob) },
+                      { label: 'QUALIFICATION', value: viewingEmployee.qualification || viewingEmployee.highestQualification || '-' },
+                      { label: 'BLOOD GROUP', value: viewingEmployee.bloodGroup || '-' },
+                      { label: 'MARITAL STATUS', value: viewingEmployee.maritalStatus || '-', capitalize: true },
+                      ...(viewingEmployee.maritalStatus === 'married'
+                        ? [
+                            { label: 'SPOUSE NAME', value: viewingEmployee.spouseName || '-' },
+                            { label: 'SPOUSE CONTACT', value: viewingEmployee.spouseContact || '-' },
+                          ]
+                        : []),
+                      { label: 'NATIONALITY', value: viewingEmployee.nationality || '-' },
+                      { label: 'GUARDIAN NAME', value: viewingEmployee.guardianName || '-' },
+                      { label: 'LOCATION', value: viewingEmployee.location || '-' },
+                      { label: 'PAN NUMBER', value: viewingEmployee.pan || '-' },
+                      { label: 'AADHAAR NUMBER', value: viewingEmployee.aadhaar || '-' },
+                      { label: 'PASSPORT NUMBER', value: viewingEmployee.passportNumber || '-' },
+                      { label: 'UAN NUMBER', value: viewingEmployee.uan || '-' },
+                    ].map((item, idx) => (
+                      <View key={idx} style={{ width: '50%', padding: 4 }}>
+                        <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#DBEAFE' }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#1D4ED8', marginBottom: 3 }}>{item.label}</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary, ...(item.capitalize ? { textTransform: 'capitalize' } : {}) } as any}>
+                            {item.value}
+                          </Text>
                         </View>
-                        <View style={{ width: '50%', padding: 4 }}>
-                          <Text style={{ fontSize: 11, color: COLORS.gray }}>Spouse Contact</Text>
-                          <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.spouseContact || '-'}</Text>
-                        </View>
-                      </>
-                    )}
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Nationality</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.nationality || '-'}</Text>
+                      </View>
+                    ))}
+                    <View style={{ width: '100%', padding: 4 }}>
+                      <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#DBEAFE' }}>
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#1D4ED8', marginBottom: 3 }}>PERMANENT ADDRESS</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.permanentAddress || '-'}</Text>
+                      </View>
                     </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Guardian Name</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.guardianName || '-'}</Text>
+                    <View style={{ width: '100%', padding: 4 }}>
+                      <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#DBEAFE' }}>
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#1D4ED8', marginBottom: 3 }}>CURRENT ADDRESS</Text>
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.currentAddress || '-'}</Text>
+                      </View>
                     </View>
                   </View>
                 </View>
@@ -1096,20 +1219,21 @@ const EmployeeManagementScreen = () => {
                   <Text style={{ fontSize: 18, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 8 }}>Contact Information</Text>
                 </View>
 
-                <View style={{ backgroundColor: '#F0FDF4', borderRadius: 12, padding: 16 }}>
+                <View style={{ backgroundColor: '#F0FDF4', borderRadius: 12, padding: 12 }}>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Mobile Number</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.contactNumber || viewingEmployee.mobileNo || '-'}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Email Address</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.email || '-'}</Text>
-                    </View>
-                    <View style={{ width: '33.33%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Emergency Contact</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.emergencyContact || viewingEmployee.emergencyMobile || '-'}</Text>
-                    </View>
+                    {[
+                      { label: 'MOBILE NUMBER', value: viewingEmployee.contactNumber || viewingEmployee.mobileNo || '-' },
+                      { label: 'PERSONAL EMAIL', value: viewingEmployee.personalEmail || viewingEmployee.email || '-' },
+                      { label: 'OFFICIAL EMAIL', value: viewingEmployee.officialEmail || '-' },
+                      { label: 'EMERGENCY CONTACT', value: viewingEmployee.emergencyContact || viewingEmployee.emergencyMobile || '-' },
+                    ].map((item, idx) => (
+                      <View key={idx} style={{ width: '50%', padding: 4 }}>
+                        <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#DCFCE7', minHeight: 62 }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#15803D', marginBottom: 3 }}>{item.label}</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary }}>{item.value}</Text>
+                        </View>
+                      </View>
+                    ))}
                   </View>
                 </View>
               </View>
@@ -1121,23 +1245,34 @@ const EmployeeManagementScreen = () => {
                   <Text style={{ fontSize: 18, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 8 }}>Professional Information</Text>
                 </View>
 
-                <View style={{ backgroundColor: '#F3E8FF', borderRadius: 12, padding: 16 }}>
+                <View style={{ backgroundColor: '#F3E8FF', borderRadius: 12, padding: 12 }}>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Designation</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.designation || viewingEmployee.role || viewingEmployee.position || '-'}</Text>
-                    </View>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Division</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.division || '-'}</Text>
-                    </View>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Date of Joining</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{formatDate(viewingEmployee.dateOfJoining || viewingEmployee.dateofjoin)}</Text>
-                    </View>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Previous Experience</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.previousExperience || '-'}</Text>
+                    {[
+                      { label: 'DESIGNATION', value: viewingEmployee.designation || viewingEmployee.role || viewingEmployee.position || '-' },
+                      { label: 'DIVISION', value: viewingEmployee.division || '-' },
+                      { label: 'DATE OF JOINING', value: formatDate(viewingEmployee.dateOfJoining || viewingEmployee.dateofjoin) },
+                      { label: 'PREVIOUS EXPERIENCE', value: viewingEmployee.previousExperience || '-' },
+                      {
+                        label: 'CURRENT EXPERIENCE',
+                        value: calculateServiceYears(viewingEmployee.dateOfJoining || viewingEmployee.dateofjoin) || viewingEmployee.currentExperience || viewingEmployee.experience || '-',
+                      },
+                    ].map((item, idx) => (
+                      <View key={idx} style={{ width: '50%', padding: 4 }}>
+                        <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#E9D5FF' }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#7E22CE', marginBottom: 3 }}>{item.label}</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary }}>{item.value}</Text>
+                        </View>
+                      </View>
+                    ))}
+                    <View style={{ width: '50%', padding: 4 }}>
+                      <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#E9D5FF' }}>
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#7E22CE', marginBottom: 4 }}>STATUS</Text>
+                        <View style={{ backgroundColor: getStatusStyle(viewingEmployee.status).backgroundColor, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, alignSelf: 'flex-start' }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: getStatusStyle(viewingEmployee.status).color }}>
+                            {viewingEmployee.status || 'Active'}
+                          </Text>
+                        </View>
+                      </View>
                     </View>
                   </View>
                 </View>
@@ -1150,20 +1285,21 @@ const EmployeeManagementScreen = () => {
                   <Text style={{ fontSize: 18, fontWeight: '600', color: COLORS.textPrimary, marginLeft: 8 }}>Bank Information</Text>
                 </View>
 
-                <View style={{ backgroundColor: '#FFFBEB', borderRadius: 12, padding: 16 }}>
+                <View style={{ backgroundColor: '#FFFBEB', borderRadius: 12, padding: 12 }}>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Bank Name</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.bankName || '-'}</Text>
-                    </View>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>Account Number</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.bankAccount || '-'}</Text>
-                    </View>
-                    <View style={{ width: '25%', padding: 4 }}>
-                      <Text style={{ fontSize: 11, color: COLORS.gray }}>IFSC Code</Text>
-                      <Text style={{ fontSize: 14, fontWeight: '600', color: COLORS.textPrimary }}>{viewingEmployee.ifsc || '-'}</Text>
-                    </View>
+                    {[
+                      { label: 'BANK NAME', value: viewingEmployee.bankName || '-' },
+                      { label: 'ACCOUNT NUMBER', value: viewingEmployee.bankAccount || '-' },
+                      { label: 'IFSC CODE', value: viewingEmployee.ifsc || '-' },
+                      { label: 'BRANCH', value: viewingEmployee.branch || '-' },
+                    ].map((item, idx) => (
+                      <View key={idx} style={{ width: '50%', padding: 4 }}>
+                        <View style={{ backgroundColor: COLORS.white, borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#FDE68A' }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: '#B45309', marginBottom: 3 }}>{item.label}</Text>
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textPrimary }}>{item.value}</Text>
+                        </View>
+                      </View>
+                    ))}
                   </View>
                 </View>
               </View>
@@ -1354,7 +1490,7 @@ const EmployeeManagementScreen = () => {
                 <View style={{ flexDirection: 'row', backgroundColor: COLORS.primary, paddingVertical: 12, paddingHorizontal: 4 }}>
                   <Text style={{ width: 50, color: COLORS.white, fontWeight: '600', fontSize: 12, textAlign: 'center' }}>S.No</Text>
                   <Text style={{ width: 100, color: COLORS.white, fontWeight: '600', fontSize: 12, paddingLeft: 4 }}>Employee ID</Text>
-                  <Text style={{ width: 150, color: COLORS.white, fontWeight: '600', fontSize: 12, paddingLeft: 4 }}>Employee Name</Text>
+                  <Text style={{ width: 220, color: COLORS.white, fontWeight: '600', fontSize: 12, paddingLeft: 8 }}>Employee Name</Text>
                   <Text style={{ width: 100, color: COLORS.white, fontWeight: '600', fontSize: 12, paddingLeft: 4 }}>Division</Text>
                   <Text style={{ width: 120, color: COLORS.white, fontWeight: '600', fontSize: 12, paddingLeft: 4 }}>Designation</Text>
                   <Text style={{ width: 100, color: COLORS.white, fontWeight: '600', fontSize: 12, paddingLeft: 4 }}>Qualification</Text>
@@ -1367,10 +1503,15 @@ const EmployeeManagementScreen = () => {
                 {filteredEmployees.map((employee, index) => {
                   const empId = employee._id || employee.id || '';
                   return (
-                    <View key={empId || index} style={{ flexDirection: 'row', paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
+                    <View key={empId || index} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
                       <Text style={{ width: 50, fontSize: 12, textAlign: 'center', color: COLORS.textPrimary }}>{index + 1}</Text>
-                      <Text style={{ width: 100, fontSize: 12, color: COLORS.blue, fontWeight: '500' }}>{employee.employeeId}</Text>
-                      <Text style={{ width: 150, fontSize: 12, color: COLORS.textPrimary, fontWeight: '500' }}>{employee.name}</Text>
+                      <Text style={{ width: 100, fontSize: 12, color: COLORS.blue, fontWeight: '500', paddingLeft: 4 }}>{employee.employeeId}</Text>
+                      <View style={{ width: 220, flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 8 }}>
+                        {renderEmployeeAvatar(employee, 36, 14)}
+                        <Text style={{ flex: 1, marginLeft: 10, fontSize: 12, color: COLORS.textPrimary, fontWeight: '600' }} numberOfLines={1}>
+                          {employee.name}
+                        </Text>
+                      </View>
                       
                       {/* Division Badge */}
                       <View style={{ width: 100, paddingHorizontal: 4 }}>

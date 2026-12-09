@@ -20,8 +20,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import IconCommunity from 'react-native-vector-icons/MaterialCommunityIcons';
-import { useNavigation } from '@react-navigation/native';
-import { leaveAPI, celebrationAPI } from '../services/api';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { leaveAPI, celebrationAPI, officeHolidayAPI, regionalHolidayAPI } from '../services/api';
 import CommonHeader from '../components/CommonHeader';
 import LinearGradient from 'react-native-linear-gradient';
 import Confetti from 'react-native-confetti';
@@ -112,6 +112,22 @@ interface Leave {
   status: string;
   dayType?: string;
   reason?: string;
+  regionalHolidayName?: string;
+}
+
+interface OfficeHolidayItem {
+  id?: string;
+  name: string;
+  date: string;
+  dateISO?: string;
+}
+
+interface RegionalHolidayItem {
+  id?: string;
+  name: string;
+  date: string;
+  location?: string;
+  dateISO?: string;
 }
 
 interface WishHistory {
@@ -170,11 +186,15 @@ const UnifiedHubCalendarScreen = () => {
     balance: any;
     celebrations: Celebration[];
     wishStats: WishStats | null;
+    officeHolidays: OfficeHolidayItem[];
+    regionalHolidays: RegionalHolidayItem[];
   }>({
     leaves: [],
     balance: null,
     celebrations: [],
     wishStats: null,
+    officeHolidays: [],
+    regionalHolidays: [],
   });
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
@@ -194,9 +214,11 @@ const UnifiedHubCalendarScreen = () => {
   const scaleAnim = useRef(new Animated.Value(0.5)).current;
   const confettiRef = useRef<Confetti>(null);
 
-  useEffect(() => {
-    fetchUnifiedData();
-  }, [currentDate]);
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchUnifiedData();
+    }, [currentDate])
+  );
 
   // Confetti trigger function
   const triggerConfetti = () => {
@@ -236,18 +258,22 @@ const UnifiedHubCalendarScreen = () => {
       const month = currentDate.getMonth() + 1;
       const year = currentDate.getFullYear();
 
-      const [leavesRes, balanceRes, celebRes, statsRes] = await Promise.all([
+      const [leavesRes, balanceRes, celebRes, statsRes, officeRes, regionalRes] = await Promise.all([
         leaveAPI.myLeaves().catch(() => ({ data: [] })),
         leaveAPI.myBalance().catch(() => ({ data: null })),
         celebrationAPI.getCalendar({ month, year }).catch(() => ({ data: [] })),
-        celebrationAPI.getWishStats({ month, year }).catch(() => ({ data: null }))
+        celebrationAPI.getWishStats({ month, year }).catch(() => ({ data: null })),
+        officeHolidayAPI.list().catch(() => ({ data: [] })),
+        regionalHolidayAPI.list().catch(() => ({ data: [] })),
       ]);
 
       setData({
         leaves: Array.isArray(leavesRes.data) ? leavesRes.data : [],
         balance: balanceRes?.data || null,
         celebrations: Array.isArray(celebRes.data) ? celebRes.data : [],
-        wishStats: statsRes?.data || null
+        wishStats: statsRes?.data || null,
+        officeHolidays: Array.isArray(officeRes.data) ? officeRes.data : [],
+        regionalHolidays: Array.isArray(regionalRes.data) ? regionalRes.data : [],
       });
     } catch (error) {
       console.error("Error fetching unified calendar data:", error);
@@ -300,13 +326,28 @@ const UnifiedHubCalendarScreen = () => {
     return days;
   };
 
-  const parseDate = (dateStr: string): Date | null => {
-    if (!dateStr || dateStr === 'REGIONAL') return null;
-    if (dateStr.includes('-')) {
-      const [year, month, day] = dateStr.split('-').map(Number);
-      return new Date(year, month - 1, day);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+
+  const toDateKey = (input: string | Date | null | undefined): string => {
+    if (!input) return '';
+    if (input instanceof Date) {
+      if (isNaN(input.getTime())) return '';
+      return `${input.getFullYear()}-${pad2(input.getMonth() + 1)}-${pad2(input.getDate())}`;
     }
-    return new Date(dateStr);
+    const str = String(input).trim();
+    if (!str || str === 'REGIONAL') return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    if (/^\d{4}-\d{2}-\d{2}T00:00:00/.test(str)) return str.slice(0, 10);
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  };
+
+  const parseDate = (dateStr: string): Date | null => {
+    const key = toDateKey(dateStr);
+    if (!key) return null;
+    const [year, month, day] = key.split('-').map(Number);
+    return new Date(year, month - 1, day);
   };
 
   const isSameDay = (d1: Date, d2: Date): boolean => {
@@ -328,39 +369,61 @@ const UnifiedHubCalendarScreen = () => {
   const getDayEvents = (date: Date | null): DayEvent[] => {
     if (!date) return [];
     const events: DayEvent[] = [];
+    const dateKey = toDateKey(date);
 
-    // 1. Holiday
-    const holiday = HOLIDAYS_2026.find(h => {
-      const parsedDate = parseDate(h.date);
-      return parsedDate && isSameDay(parsedDate, date);
-    });
-    if (holiday) {
-      events.push({
-        type: 'holiday',
-        title: holiday.occasion,
-        color: COLORS.holiday,
-        icon: '🏖️',
-        iconFamily: 'MaterialCommunityIcons'
+    // 1. Office Holidays (API or fallback) & Regional Holidays
+    const officeList = data.officeHolidays.length > 0
+      ? data.officeHolidays.map(h => ({ date: h.dateISO || h.date, name: h.name }))
+      : HOLIDAYS_2026.map(h => ({ date: h.date, name: h.occasion }));
+
+    officeList
+      .filter(h => toDateKey(h.date) === dateKey)
+      .forEach(h => {
+        events.push({
+          type: 'holiday',
+          title: h.name,
+          color: COLORS.holiday,
+          icon: '🏖️',
+          iconFamily: 'MaterialCommunityIcons',
+          data: { ...h, isRegional: false },
+        });
       });
-    }
 
-    // 2. Personal Leave
-    const leave = data.leaves.find(l => {
+    data.regionalHolidays
+      .filter(rh => toDateKey(rh.dateISO || rh.date) === dateKey)
+      .forEach(rh => {
+        events.push({
+          type: 'holiday',
+          title: rh.location ? `${rh.name} (${rh.location})` : rh.name,
+          color: COLORS.holiday,
+          icon: '🏖️',
+          iconFamily: 'MaterialCommunityIcons',
+          data: { ...rh, isRegional: true },
+        });
+      });
+
+    // 2. Approved Personal Leaves (current employee only)
+    const approvedLeaves = data.leaves.filter(l => {
       if (l.status !== 'Approved') return false;
-      const startDate = new Date(l.startDate);
-      const endDate = new Date(l.endDate);
-      return date >= startDate && date <= endDate;
+      const startKey = toDateKey(l.startDate);
+      const endKey = toDateKey(l.endDate);
+      if (!startKey || !endKey) return false;
+      return dateKey >= startKey && dateKey <= endKey;
     });
-    if (leave) {
+    approvedLeaves.forEach(leave => {
+      const leaveTitle =
+        leave.leaveType === 'REGIONAL_HOLIDAY'
+          ? (leave.regionalHolidayName ? `Regional Holiday (${leave.regionalHolidayName})` : 'Regional Holiday')
+          : `${leave.leaveType} Leave`;
       events.push({
         type: 'leave',
-        title: `${leave.leaveType} Leave`,
+        title: leaveTitle,
         color: COLORS.leave,
-        icon: '✈️',
+        icon: '🗓️',
         iconFamily: 'MaterialCommunityIcons',
         data: leave
       });
-    }
+    });
 
     // 3. Celebrations
     const celebs = data.celebrations.filter(c => {
@@ -410,25 +473,70 @@ const UnifiedHubCalendarScreen = () => {
     if (!category) return [];
 
     switch (category) {
-      case 'Holidays':
-        return HOLIDAYS_2026.filter(h => {
-          const d = parseDate(h.date);
-          return d && d.getMonth() === month && d.getFullYear() === year;
-        }).map(h => ({
-          name: h.occasion,
-          date: parseDate(h.date),
-          detail: h.day
+      case 'Holidays': {
+        const officeItems = (
+          data.officeHolidays.length > 0
+            ? data.officeHolidays.map(h => ({
+                name: h.name,
+                date: parseDate(h.dateISO || h.date),
+                isRegional: false,
+                location: '',
+              }))
+            : HOLIDAYS_2026.map(h => ({
+                name: h.occasion,
+                date: parseDate(h.date),
+                isRegional: false,
+                location: '',
+              }))
+        );
+
+        const regionalItems = data.regionalHolidays.map(rh => ({
+          name: rh.name,
+          date: parseDate(rh.dateISO || rh.date),
+          isRegional: true,
+          location: rh.location || '',
         }));
 
-      case 'My Leaves':
-        return data.leaves.filter(l => {
-          const start = new Date(l.startDate);
-          return l.status === 'Approved' && start.getMonth() === month && start.getFullYear() === year;
-        }).map(l => ({
-          name: `${l.leaveType} Leave`,
-          date: new Date(l.startDate),
-          detail: `${l.dayType || 'Full Day'}`
-        }));
+        return [...officeItems, ...regionalItems]
+          .filter(h => h.date && h.date.getMonth() === month && h.date.getFullYear() === year)
+          .sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0))
+          .map(h => ({
+            name: h.name,
+            date: h.date,
+            detail: h.isRegional
+              ? `Regional Holiday${h.location ? ` • ${h.location}` : ''}`
+              : `Office Holiday • ${h.date ? h.date.toLocaleDateString('en-US', { weekday: 'long' }) : ''}`,
+          }));
+      }
+
+      case 'My Leaves': {
+        const monthStartKey = `${year}-${pad2(month + 1)}-01`;
+        const lastDay = new Date(year, month + 1, 0).getDate();
+        const monthEndKey = `${year}-${pad2(month + 1)}-${pad2(lastDay)}`;
+
+        return data.leaves
+          .filter(l => {
+            if (l.status !== 'Approved') return false;
+            const startKey = toDateKey(l.startDate);
+            const endKey = toDateKey(l.endDate);
+            if (!startKey || !endKey) return false;
+            return startKey <= monthEndKey && endKey >= monthStartKey;
+          })
+          .sort((a, b) => toDateKey(a.startDate).localeCompare(toDateKey(b.startDate)))
+          .map(l => {
+            const startKey = toDateKey(l.startDate);
+            const endKey = toDateKey(l.endDate);
+            const leaveName =
+              l.leaveType === 'REGIONAL_HOLIDAY'
+                ? (l.regionalHolidayName ? `Regional Holiday (${l.regionalHolidayName})` : 'Regional Holiday')
+                : `${l.leaveType} Leave`;
+            return {
+              name: leaveName,
+              date: parseDate(startKey),
+              detail: `${l.dayType || 'Full Day'}${startKey !== endKey ? ` • ${startKey} to ${endKey}` : ''}`,
+            };
+          });
+      }
 
       case 'Birthdays':
         return data.celebrations
@@ -728,7 +836,7 @@ const UnifiedHubCalendarScreen = () => {
                 }}
               >
                 <View style={[styles.legendIcon, { backgroundColor: COLORS.leave }]}>
-                  <Text style={styles.legendIconText}>✈️</Text>
+                  <Text style={styles.legendIconText}>🗓️</Text>
                 </View>
                 <View>
                   <Text style={styles.legendLabel}>My Leaves</Text>
@@ -970,7 +1078,13 @@ const UnifiedHubCalendarScreen = () => {
                   <View style={styles.dayEventInfo}>
                     <Text style={styles.dayEventTitle}>{event.title}</Text>
                     <Text style={styles.dayEventType}>
-                      {event.type.charAt(0).toUpperCase() + event.type.slice(1)}
+                      {event.type === 'holiday'
+                        ? event.data?.isRegional
+                          ? `Regional Holiday${event.data?.location ? ` • ${event.data.location}` : ''}`
+                          : 'Office Holiday'
+                        : event.type === 'leave' && event.data
+                        ? `${event.data.dayType || 'Full Day'} • Approved`
+                        : event.type.charAt(0).toUpperCase() + event.type.slice(1)}
                     </Text>
                     {event.type === 'birthday' && !event.data?.isWished && (
                       <TouchableOpacity

@@ -298,7 +298,7 @@ router.get('/', auth, async (req, res) => {
         const mobileNo = emp.mobileNo || emp.contactNumber || '';
         const emergencyMobile = emp.emergencyMobile || emp.emergencyMobileNo || emp.emergencyContact || '';
         const address = emp.address || emp.permanentAddress || emp.currentAddress || '';
-        const dateofjoin = emp.dateofjoin || emp.dateOfJoining || null;
+        const dateofjoin = emp.dateOfJoining || emp.dateofjoin || emp.hireDate || null;
         const dob = emp.dob || emp.dateOfBirth || null;
         const qualification = emp.qualification || emp.highestQualification || '';
         const designation = emp.designation || emp.position || emp.role || '';
@@ -569,7 +569,7 @@ router.get('/:id', auth, async (req, res) => {
 
     const roleLower = String(req.user.role || '').toLowerCase();
     const isHRAdmin = req.user.permissions?.includes('employee_access') ||
-                      ['admin', 'director', 'manager'].includes(roleLower);
+                      ['admin', 'director', 'manager', 'hr'].includes(roleLower);
 
     if (isHRAdmin) {
       return res.json(empObj);

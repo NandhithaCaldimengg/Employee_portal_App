@@ -24,6 +24,8 @@ import { policyAPI } from '../services/api';
 import CommonHeader from '../components/CommonHeader';
 import CommonFooter from '../components/CommonFooter';
 import RenderHTML from 'react-native-render-html';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
 
 const { width, height } = Dimensions.get('window');
 
@@ -103,38 +105,70 @@ const PolicyPortalScreen = () => {
   // Delete modal state
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [policyToDelete, setPolicyToDelete] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  // Get user role from session storage
-  const user = useMemo(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem('user') || '{}');
-    } catch {
-      return {};
-    }
-  }, []);
-  const role = user.role || 'employees';
-  const isReadOnly = role === 'employees' || role === 'projectmanager';
+  const filteredPolicies = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return policies;
+    return policies.filter(
+      p =>
+        (p.title || '').toLowerCase().includes(q) ||
+        (p.content || '').toLowerCase().includes(q)
+    );
+  }, [policies, searchQuery]);
+
+  const getPlainSnippet = (raw?: string) => {
+    if (!raw) return 'No content available.';
+    return raw
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/[#*_`>-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  const [role, setRole] = useState('employees');
+  const isReadOnly = !['admin', 'hr', 'director', 'manager'].includes(role.toLowerCase());
 
   useEffect(() => {
-    fetchPolicies();
+    AsyncStorage.getItem('user')
+      .then(str => {
+        if (str) {
+          const parsed = JSON.parse(str);
+          setRole((parsed.role || 'employees').toLowerCase());
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      fetchPolicies();
+    }, [])
+  );
 
   const fetchPolicies = async () => {
     try {
       setLoading(true);
       setError('');
       const res = await policyAPI.list();
-      const items = Array.isArray(res.data) ? res.data : [];
+      const items: Policy[] = Array.isArray(res.data) ? res.data : (res.data?.data || []);
       setPolicies(items);
-      
-      // Select first policy if available and no active policy
-      if (items.length > 0 && !activePolicy) {
-        const first = items[0];
-        setActivePolicy(first);
-        setContent(first.content || '');
-        setPolicyTitle(first.title || '');
-        setOriginalTitle(first.title || '');
-        setOriginalContent(first.content || '');
+
+      if (items.length > 0) {
+        const current = activePolicy
+          ? items.find(p => p._id === activePolicy._id) || items[0]
+          : items[0];
+        setActivePolicy(current);
+        setContent(current.content || '');
+        setPolicyTitle(current.title || '');
+        setOriginalTitle(current.title || '');
+        setOriginalContent(current.content || '');
+      } else {
+        setActivePolicy(null);
+        setContent('');
+        setPolicyTitle('');
+        setOriginalTitle('');
+        setOriginalContent('');
       }
     } catch (err: any) {
       console.error('Failed to fetch policies:', err);
@@ -466,273 +500,291 @@ const PolicyPortalScreen = () => {
     }
   };
 
-  // Format markdown content to HTML for display
   const formatContentForDisplay = (text: string): string => {
     if (!text) return '';
-    
+    if (/<\/?[a-z][\s\S]*>/i.test(text)) {
+      return text;
+    }
     return text
       .replace(/^# (.*$)/gm, '<h1 style="font-size: 20px; font-weight: bold; color: #111827; margin-bottom: 12px;">$1</h1>')
       .replace(/^## (.*$)/gm, '<h2 style="font-size: 18px; font-weight: 600; color: #374151; margin-top: 16px; margin-bottom: 8px;">$1</h2>')
       .replace(/^### (.*$)/gm, '<h3 style="font-size: 16px; font-weight: 600; color: #4B5563; margin-top: 12px; margin-bottom: 4px;">$1</h3>')
-      .replace(/^- (.*$)/gm, '<li style="margin-left: 16px; margin-bottom: 4px;">$1</li>')
+      .replace(/^- (.*$)/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>(\n)?)+/g, match => `<ul style="padding-left: 18px; margin-bottom: 8px;">${match}</ul>`)
       .replace(/\*\*(.*?)\*\*/g, '<strong style="font-weight: 600; color: #111827;">$1</strong>')
       .replace(/\*(.*?)\*/g, '<em style="font-style: italic;">$1</em>')
-      .replace(/\n\n/g, '</p><p style="color: #6B7280; margin-bottom: 8px; line-height: 1.5;">')
-      .replace(/\n---\n/g, '<hr style="border: none; border-top: 1px solid #E5E7EB; margin: 16px 0;">');
+      .replace(/\n\n/g, '</p><p style="color: #6B7280; margin-bottom: 8px; line-height: 22px;">')
+      .replace(/\n---\n/g, '<hr style="border: none; border-top: 1px solid #E5E7EB; margin: 16px 0;" />')
+      .replace(/\n/g, '<br />');
   };
 
   const formatDate = (dateString?: string): string => {
-    if (!dateString) return '';
-    return new Date(dateString).toISOString().split('T')[0];
+    if (!dateString) return '-';
+    const d = new Date(dateString);
+    return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('en-GB');
   };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
-      
-      <CommonHeader title="Policy Portal" showBack={true} />
+
+      <CommonHeader title="Caldim Policies" showBack={true} />
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={{ padding: 16, paddingBottom: 28 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
         }
       >
-        <View style={styles.container}>
-          <View style={styles.mainLayout}>
-            {/* Left Column - Policy Content */}
-            <View style={styles.contentColumn}>
-              <View style={styles.policyCard}>
-                {activePolicy ? (
-                  <>
-                    {/* Policy Title Bar */}
-                    <View style={styles.titleBar}>
-                      <View style={styles.titleContainer}>
-                        {editingTitle ? (
-                          <View style={styles.titleEditContainer}>
-                            <TextInput
-                              value={policyTitle}
-                              onChangeText={handleTitleChange}
-                              style={[styles.titleInput, titleError && styles.inputError]}
-                              placeholder="Policy Title"
-                              placeholderTextColor={COLORS.gray}
-                              onSubmitEditing={handleSaveChanges}
-                            />
-                            {titleError && (
-                              <Text style={styles.errorText}>{titleError}</Text>
-                            )}
-                          </View>
-                        ) : (
-                          <Text style={styles.titleText}>{policyTitle}</Text>
-                        )}
-                      </View>
-                      <View style={styles.titleActions}>
-                        <Text style={styles.updatedDate}>
-                          Updated: {formatDate(activePolicy.updatedAt)}
-                        </Text>
-                        {!isReadOnly && (
-                          <View style={styles.editActions}>
-                            <TouchableOpacity
-                              onPress={() => {
-                                if (editingTitle) {
-                                  handleSaveChanges();
-                                } else {
-                                  setOriginalTitle(policyTitle);
-                                  setEditingTitle(true);
-                                }
-                              }}
-                              disabled={isSaving}
-                              style={styles.iconButton}
-                            >
-                              {editingTitle ? (
-                                <Icon name="check" size={18} color={isSaving ? COLORS.gray : COLORS.indigo} />
-                              ) : (
-                                <Icon name="edit" size={18} color={COLORS.textSecondary} />
-                              )}
-                            </TouchableOpacity>
-                            {editingTitle && !isSaving && (
-                              <TouchableOpacity
-                                onPress={handleCancelTitleEdit}
-                                style={styles.iconButton}
-                              >
-                                <Icon name="close" size={18} color={COLORS.red} />
-                              </TouchableOpacity>
-                            )}
-                          </View>
-                        )}
-                      </View>
+        {/* Top Search & Count Bar */}
+        <View style={{ marginBottom: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 12, marginBottom: 10 }}>
+            <Icon name="search" size={20} color={COLORS.gray} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search Caldim policies..."
+              placeholderTextColor={COLORS.gray}
+              style={{ flex: 1, height: 42, marginLeft: 8, fontSize: 14, color: COLORS.textPrimary }}
+            />
+            {searchQuery !== '' && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Icon name="close" size={18} color={COLORS.gray} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: COLORS.textPrimary }}>
+                All Policies
+              </Text>
+              <View style={{ backgroundColor: COLORS.indigoLight, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, marginLeft: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.indigo }}>
+                  {filteredPolicies.length}
+                </Text>
+              </View>
+            </View>
+
+            {!isReadOnly && (
+              <TouchableOpacity
+                onPress={handleAddPolicy}
+                style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.indigo, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+              >
+                <Icon name="add" size={18} color={COLORS.white} />
+                <Text style={{ color: COLORS.white, fontSize: 13, fontWeight: '600', marginLeft: 4 }}>New Policy</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+
+        {/* Policy Cards List */}
+        {loading && !refreshing && policies.length === 0 ? (
+          <View style={{ padding: 48, alignItems: 'center' }}>
+            <ActivityIndicator size="large" color={COLORS.primary} />
+            <Text style={{ marginTop: 12, color: COLORS.textSecondary }}>Loading policies...</Text>
+          </View>
+        ) : filteredPolicies.length === 0 ? (
+          <View style={{ backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, padding: 40, alignItems: 'center' }}>
+            <Icon name="description" size={52} color={COLORS.lightGray} />
+            <Text style={{ fontSize: 16, fontWeight: '600', color: COLORS.textPrimary, marginTop: 12 }}>
+              {searchQuery ? 'No matching policies' : 'No policies yet'}
+            </Text>
+            <Text style={{ fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', marginTop: 4 }}>
+              {searchQuery ? 'Try a different search keyword' : 'Policies added by HR/Admin will appear here'}
+            </Text>
+          </View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 12, paddingVertical: 4 }}
+            style={{ flexGrow: 0, marginBottom: 16 }}
+          >
+            {filteredPolicies.map((policy) => {
+              const isSelected = activePolicy?._id === policy._id;
+              return (
+                <TouchableOpacity
+                  key={policy._id}
+                  activeOpacity={0.85}
+                  onPress={() => handleSelectPolicy(policy)}
+                  style={{
+                    width: 220,
+                    height: 120,
+                    justifyContent: 'space-between',
+                    backgroundColor: isSelected ? COLORS.indigoLight : COLORS.white,
+                    borderRadius: 12,
+                    borderWidth: isSelected ? 1.5 : 1,
+                    borderColor: isSelected ? COLORS.indigo : COLORS.border,
+                    padding: 12,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                    <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: isSelected ? COLORS.white : COLORS.indigoLight, justifyContent: 'center', alignItems: 'center', marginRight: 10 }}>
+                      <Icon name="description" size={18} color={COLORS.indigo} />
                     </View>
 
-                    {/* Content Area */}
-                    <View style={styles.contentArea}>
-                      {editingContent ? (
-                        <View>
-                          <TextInput
-                            value={content}
-                            onChangeText={handleContentChange}
-                            multiline
-                            numberOfLines={20}
-                            style={[styles.contentInput, contentError && styles.inputError]}
-                            placeholder="# Enter policy content here"
-                            placeholderTextColor={COLORS.gray}
-                            textAlignVertical="top"
-                          />
-                          {contentError && (
-                            <Text style={styles.errorText}>{contentError}</Text>
-                          )}
-                        </View>
-                      ) : (
-                        <ScrollView style={styles.contentDisplay}>
-                          <RenderHTML
-                            contentWidth={width - 64}
-                            source={{ html: formatContentForDisplay(content) }}
-                            baseStyle={styles.htmlContent}
-                          />
-                        </ScrollView>
-                      )}
-
-                      {/* Edit Content Button */}
-                      {!isReadOnly && (
-                        <View style={styles.editContentContainer}>
-                          <View style={styles.editContentButtons}>
-                            <TouchableOpacity
-                              onPress={() => {
-                                if (editingContent) {
-                                  handleSaveChanges();
-                                } else {
-                                  setOriginalContent(content);
-                                  setEditingContent(true);
-                                }
-                              }}
-                              disabled={isSaving}
-                              style={[styles.saveButton, isSaving && styles.disabledButton]}
-                            >
-                              {isSaving ? (
-                                <ActivityIndicator size="small" color={COLORS.white} />
-                              ) : editingContent ? (
-                                <>
-                                  <Icon name="check" size={16} color={COLORS.white} />
-                                  <Text style={styles.buttonText}>Save Content</Text>
-                                </>
-                              ) : (
-                                <>
-                                  <Icon name="edit" size={16} color={COLORS.white} />
-                                  <Text style={styles.buttonText}>Edit Content</Text>
-                                </>
-                              )}
-                            </TouchableOpacity>
-                            {editingContent && !isSaving && (
-                              <TouchableOpacity
-                                onPress={handleCancelContentEdit}
-                                style={styles.cancelButton}
-                              >
-                                <Icon name="close" size={16} color={COLORS.textSecondary} />
-                                <Text style={styles.cancelButtonText}>Cancel</Text>
-                              </TouchableOpacity>
-                            )}
-                          </View>
-                        </View>
-                      )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: isSelected ? COLORS.indigoDark : COLORS.textPrimary }} numberOfLines={2}>
+                        {policy.title}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginTop: 4, lineHeight: 16 }} numberOfLines={2}>
+                        {getPlainSnippet(policy.content)}
+                      </Text>
                     </View>
-                  </>
-                ) : (
-                  <View style={styles.emptyState}>
-                    <Icon name="description" size={64} color={COLORS.lightGray} />
-                    <Text style={styles.emptyTitle}>No Policy Selected</Text>
-                    <Text style={styles.emptyText}>Select a policy from the list or create a new one</Text>
+
                     {!isReadOnly && (
                       <TouchableOpacity
-                        onPress={handleAddPolicy}
-                        style={styles.createButton}
+                        onPress={() => {
+                          setPolicyToDelete(policy._id);
+                          setShowDeleteConfirm(true);
+                        }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={{ padding: 4, marginLeft: 2 }}
                       >
-                        <Icon name="add" size={18} color={COLORS.white} />
-                        <Text style={styles.createButtonText}>Create New Policy</Text>
+                        <Icon name="delete-outline" size={18} color={COLORS.red} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderTopColor: isSelected ? '#C7D2FE' : '#F3F4F6' }}>
+                    <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>
+                      {formatDate(policy.updatedAt)}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.indigo, marginRight: 2 }}>
+                        {isSelected ? 'Viewing' : 'Read'}
+                      </Text>
+                      <Icon name="arrow-forward" size={13} color={COLORS.indigo} />
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {/* Inline Policy Reader / Editor Card */}
+        {activePolicy && (
+          <View style={{ backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, overflow: 'hidden' }}>
+            {/* Card Header */}
+            <View style={{ backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={{ fontSize: 15, fontWeight: '700', color: COLORS.white }} numberOfLines={1}>
+                  {isNewPolicy ? 'New Policy' : policyTitle}
+                </Text>
+                <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
+                  Updated: {formatDate(activePolicy.updatedAt)}
+                </Text>
+              </View>
+              {!isReadOnly && !(editingTitle || editingContent) && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setOriginalContent(content);
+                    setOriginalTitle(policyTitle);
+                    setEditingContent(true);
+                  }}
+                  style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.16)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                >
+                  <Icon name="edit" size={14} color={COLORS.white} />
+                  <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '600', marginLeft: 4 }}>Edit</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={{ padding: 16 }}>
+              {/* Editable / Static Title */}
+              <View style={{ marginBottom: 14, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
+                {editingTitle ? (
+                  <View>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.indigo, marginBottom: 6 }}>POLICY TITLE</Text>
+                    <TextInput
+                      value={policyTitle}
+                      onChangeText={handleTitleChange}
+                      style={[styles.titleInput, titleError && styles.inputError]}
+                      placeholder="Enter policy title"
+                      placeholderTextColor={COLORS.gray}
+                    />
+                    {!!titleError && <Text style={styles.errorText}>{titleError}</Text>}
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ flex: 1, fontSize: 17, fontWeight: '700', color: COLORS.textPrimary }}>
+                      {policyTitle}
+                    </Text>
+                    {!isReadOnly && (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setOriginalTitle(policyTitle);
+                          setEditingTitle(true);
+                        }}
+                        style={{ padding: 6, backgroundColor: COLORS.indigoLight, borderRadius: 8, marginLeft: 8 }}
+                      >
+                        <Icon name="edit" size={16} color={COLORS.indigo} />
                       </TouchableOpacity>
                     )}
                   </View>
                 )}
               </View>
-            </View>
 
-            {/* Right Column - Policy List */}
-            <View style={styles.listColumn}>
-              <View style={styles.listCard}>
-                <View style={styles.listHeader}>
-                  <Text style={styles.listTitle}>POLICIES LIST</Text>
+              {/* Body */}
+              {editingContent ? (
+                <View>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.indigo, marginBottom: 6 }}>POLICY CONTENT</Text>
+                  <TextInput
+                    value={content}
+                    onChangeText={handleContentChange}
+                    multiline
+                    numberOfLines={16}
+                    style={[styles.contentInput, contentError && styles.inputError]}
+                    placeholder="# Enter policy content here"
+                    placeholderTextColor={COLORS.gray}
+                    textAlignVertical="top"
+                  />
+                  {!!contentError && <Text style={styles.errorText}>{contentError}</Text>}
                 </View>
+              ) : (
+                <RenderHTML
+                  contentWidth={width - 64}
+                  source={{ html: formatContentForDisplay(content) }}
+                  baseStyle={styles.htmlContent}
+                />
+              )}
 
-                <ScrollView style={styles.policyList} showsVerticalScrollIndicator={true}>
-                  {policies.map((policy) => (
-                    <TouchableOpacity
-                      key={policy._id}
-                      onPress={() => handleSelectPolicy(policy)}
-                      style={[
-                        styles.policyItem,
-                        activePolicy?._id === policy._id && styles.activePolicyItem,
-                      ]}
-                    >
-                      <View style={styles.policyItemContent}>
-                        <Icon
-                          name="description"
-                          size={18}
-                          color={activePolicy?._id === policy._id ? COLORS.indigo : COLORS.gray}
-                          style={styles.policyIcon}
-                        />
-                        <View style={styles.policyInfo}>
-                          <Text
-                            style={[
-                              styles.policyTitle,
-                              activePolicy?._id === policy._id && styles.activePolicyTitle,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {policy.title}
-                          </Text>
-                          <Text style={styles.policyDate}>
-                            Updated: {formatDate(policy.updatedAt)}
-                          </Text>
-                        </View>
-                      </View>
-                      {!isReadOnly && (
-                        <TouchableOpacity
-                          onPress={() => {
-                            setPolicyToDelete(policy._id);
-                            setShowDeleteConfirm(true);
-                          }}
-                          style={styles.deleteIcon}
-                        >
-                          <Icon name="delete-outline" size={18} color={COLORS.gray} />
-                        </TouchableOpacity>
-                      )}
-                    </TouchableOpacity>
-                  ))}
-
-                  {/* Empty state */}
-                  {policies.length === 0 && (
-                    <View style={styles.emptyListState}>
-                      <Icon name="description" size={48} color={COLORS.lightGray} />
-                      <Text style={styles.emptyListText}>No policies yet</Text>
-                    </View>
-                  )}
-
-                  {/* Add Policy Button */}
-                  {!isReadOnly && (
-                    <View style={styles.addPolicyContainer}>
-                      <TouchableOpacity
-                        onPress={handleAddPolicy}
-                        style={styles.addPolicyButton}
-                      >
-                        <Icon name="add" size={18} color={COLORS.indigo} />
-                        <Text style={styles.addPolicyText}>Add New Policy</Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </ScrollView>
-              </View>
+              {/* Bottom Action Bar for Admin/HR when editing */}
+              {!isReadOnly && (editingTitle || editingContent) && (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: COLORS.border }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      handleCancelTitleEdit();
+                      handleCancelContentEdit();
+                    }}
+                    disabled={isSaving}
+                    style={styles.cancelButton}
+                  >
+                    <Icon name="close" size={16} color={COLORS.textSecondary} />
+                    <Text style={styles.cancelButtonText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleSaveChanges}
+                    disabled={isSaving}
+                    style={[styles.saveButton, isSaving && styles.disabledButton]}
+                  >
+                    {isSaving ? (
+                      <ActivityIndicator size="small" color={COLORS.white} />
+                    ) : (
+                      <>
+                        <Icon name="check" size={16} color={COLORS.white} />
+                        <Text style={styles.buttonText}>Save Policy</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           </View>
-        </View>
+        )}
       </ScrollView>
 
       {/* Delete Confirmation Modal */}
@@ -765,7 +817,11 @@ const PolicyPortalScreen = () => {
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => policyToDelete && handleDeletePolicy(policyToDelete)}
+                onPress={() => {
+                  if (policyToDelete) {
+                    handleDeletePolicy(policyToDelete);
+                  }
+                }}
                 style={styles.modalDeleteButton}
               >
                 <Text style={styles.modalDeleteText}>Delete Policy</Text>
@@ -775,9 +831,9 @@ const PolicyPortalScreen = () => {
         </View>
       </Modal>
 
-      <CommonFooter 
+      <CommonFooter
         companyName="CALDIM ENGINEERING PVT LTD"
-        marqueeText="Policy • Portal • Documents • "
+        marqueeText="Caldim Policies • Documents • "
       />
     </SafeAreaView>
   );
@@ -793,7 +849,7 @@ const styles = StyleSheet.create({
   },
   mainLayout: {
     flex: 1,
-    flexDirection: Platform.OS === 'web' ? 'row' : 'column',
+    flexDirection: Platform.OS === 'web' ? 'row' : 'column-reverse',
     gap: 16,
   },
   contentColumn: {

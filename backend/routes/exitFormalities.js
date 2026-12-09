@@ -23,7 +23,7 @@ router.get('/', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find(query)
-        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail dateOfJoining dateofjoin lastWorkingDay exitDate gender')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -44,7 +44,7 @@ router.get('/pending', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find({ status: { $in: statuses } })
-        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail dateOfJoining dateofjoin lastWorkingDay exitDate gender')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -64,7 +64,7 @@ router.get('/completed', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find({ status: 'completed' })
-        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail dateOfJoining dateofjoin lastWorkingDay exitDate gender')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -84,7 +84,7 @@ router.get('/drafts', auth, async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const [items, total] = await Promise.all([
       ExitFormality.find({ status: 'draft' })
-        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+        .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail dateOfJoining dateofjoin lastWorkingDay exitDate gender')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -101,7 +101,7 @@ router.get('/me', auth, async (req, res) => {
     const employeeData = await Employee.findOne({ employeeId: req.user.employeeId }) || await Employee.findOne({ email: req.user.email });
     if (!employeeData) return res.json({ success: true, data: [] });
     const items = await ExitFormality.find({ employeeId: employeeData._id })
-      .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+      .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail dateOfJoining dateofjoin lastWorkingDay exitDate gender')
       .sort({ createdAt: -1 })
       .lean();
     res.json({ success: true, data: items });
@@ -113,7 +113,7 @@ router.get('/me', auth, async (req, res) => {
 router.get('/:id', auth, async (req, res) => {
   try {
     const item = await ExitFormality.findById(req.params.id)
-      .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail')
+      .populate('employeeId', 'employeeId profilePicture photo name division position location status email officialEmail dateOfJoining dateofjoin lastWorkingDay exitDate gender')
       .lean();
     if (!item) return res.status(404).json({ success: false, error: 'Not found' });
     res.json({ success: true, data: item });
@@ -150,7 +150,7 @@ router.post('/', auth, async (req, res) => {
       employeeEmail: employeeData.email,
       division: employeeData.division,
       position: employeeData.position,
-      dateOfJoining: employeeData.dateOfJoining,
+      dateOfJoining: employeeData.dateOfJoining || employeeData.dateofjoin,
       proposedLastWorkingDay: req.body.proposedLastWorkingDay || undefined,
       reasonForLeaving: req.body.reasonForLeaving || undefined,
       reasonDetails: req.body.reasonDetails || '',

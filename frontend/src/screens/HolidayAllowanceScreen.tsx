@@ -81,6 +81,7 @@ interface Payroll {
   division?: string;
   bankName?: string;
   ifscCode?: string;
+  ifsc?: string;
 }
 
 interface AllowanceRow {
@@ -109,6 +110,11 @@ interface AllowanceRow {
 
 interface SavedAllowance {
   employeeId: string;
+  division?: string;
+  bankName?: string;
+  ifsc?: string;
+  ifscCode?: string;
+  accountNumber?: string;
   holidayDays?: number;
   perDayAmount?: number;
   shiftAllottedAmount?: number;
@@ -129,20 +135,20 @@ const TableRow = React.memo(({
 }) => {
   return (
     <View style={[styles.tableRow, index % 2 === 0 && styles.rowEven]}>
-      <Text style={[styles.cell, { width: 50, textAlign: 'center' }]}>{row.sNo}</Text>
-      <Text style={[styles.cell, { width: 100, fontWeight: '500' }]} numberOfLines={1}>{row.employeeId}</Text>
-      <Text style={[styles.cell, { width: 150 }]} numberOfLines={1}>{row.employeeName}</Text>
-      <Text style={[styles.cell, { width: 100 }]} numberOfLines={1}>{row.division}</Text>
-      <Text style={[styles.cell, { width: 100 }]} numberOfLines={1}>{row.location}</Text>
-      <Text style={[styles.cell, { width: 120 }]} numberOfLines={1}>{row.bankName}</Text>
-      <Text style={[styles.cell, { width: 100 }]} numberOfLines={1}>{row.ifscCode}</Text>
-      <Text style={[styles.cell, { width: 120, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }]} numberOfLines={1}>
+      <Text style={[styles.cell, { width: 50, textAlign: 'center', borderRightWidth: 1, borderRightColor: COLORS.border }]}>{row.sNo}</Text>
+      <Text style={[styles.cell, { width: 100, fontWeight: '500', borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>{row.employeeId}</Text>
+      <Text style={[styles.cell, { width: 150, borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>{row.employeeName}</Text>
+      <Text style={[styles.cell, { width: 100, borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>{row.division}</Text>
+      <Text style={[styles.cell, { width: 100, borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>{row.location}</Text>
+      <Text style={[styles.cell, { width: 120, borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>{row.bankName}</Text>
+      <Text style={[styles.cell, { width: 100, borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>{row.ifscCode}</Text>
+      <Text style={[styles.cell, { width: 120, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', borderRightWidth: 1, borderRightColor: COLORS.border }]} numberOfLines={1}>
         {row.accountNumber}
       </Text>
-      <Text style={[styles.cell, { width: 100, textAlign: 'right' }]}>₹{row.grossSalary ? row.grossSalary.toLocaleString('en-IN') : '0'}</Text>
+      <Text style={[styles.cell, { width: 100, textAlign: 'right', borderRightWidth: 1, borderRightColor: COLORS.border }]}>₹{row.grossSalary ? row.grossSalary.toLocaleString('en-IN') : '0'}</Text>
       
       {/* Holiday Working Inputs */}
-      <View style={[styles.cell, { width: 80 }]}>
+      <View style={[styles.cell, { width: 80, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         <TextInput
           value={row.holidayDays.toString()}
           onChangeText={(value) => onInputChange(index, 'holidayDays', value)}
@@ -150,7 +156,7 @@ const TableRow = React.memo(({
           style={styles.tableInput}
         />
       </View>
-      <View style={[styles.cell, { width: 100 }]}>
+      <View style={[styles.cell, { width: 100, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         <TextInput
           value={row.perDayAmount.toString()}
           onChangeText={(value) => onInputChange(index, 'perDayAmount', value)}
@@ -158,12 +164,12 @@ const TableRow = React.memo(({
           style={styles.tableInput}
         />
       </View>
-      <Text style={[styles.cell, { width: 100, textAlign: 'right', backgroundColor: COLORS.filterBg }]}>
+      <Text style={[styles.cell, { width: 100, textAlign: 'center', paddingVertical: 8, backgroundColor: COLORS.filterBg, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         ₹{row.holidayTotal ? row.holidayTotal.toLocaleString('en-IN') : '0'}
       </Text>
       
       {/* Shift Allowance Inputs */}
-      <View style={[styles.cell, { width: 100 }]}>
+      <View style={[styles.cell, { width: 100, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         <TextInput
           value={row.shiftAllottedAmount.toString()}
           onChangeText={(value) => onInputChange(index, 'shiftAllottedAmount', value)}
@@ -171,7 +177,7 @@ const TableRow = React.memo(({
           style={styles.tableInput}
         />
       </View>
-      <View style={[styles.cell, { width: 80 }]}>
+      <View style={[styles.cell, { width: 80, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         <TextInput
           value={row.shiftDays.toString()}
           onChangeText={(value) => onInputChange(index, 'shiftDays', value)}
@@ -179,20 +185,12 @@ const TableRow = React.memo(({
           style={styles.tableInput}
         />
       </View>
-      <Text style={[styles.cell, { width: 100, textAlign: 'right', backgroundColor: COLORS.filterBg }]}>
+      <Text style={[styles.cell, { width: 100, textAlign: 'center', paddingVertical: 8, backgroundColor: COLORS.filterBg, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         ₹{row.shiftTotal ? row.shiftTotal.toLocaleString('en-IN') : '0'}
       </Text>
 
       {/* Food Allowance Inputs */}
-      <View style={[styles.cell, { width: 100 }]}>
-        <TextInput
-          value={row.foodAllottedAmount.toString()}
-          onChangeText={(value) => onInputChange(index, 'foodAllottedAmount', value)}
-          keyboardType="numeric"
-          style={styles.tableInput}
-        />
-      </View>
-      <View style={[styles.cell, { width: 80 }]}>
+      <View style={[styles.cell, { width: 80, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         <TextInput
           value={row.foodDays.toString()}
           onChangeText={(value) => onInputChange(index, 'foodDays', value)}
@@ -200,11 +198,19 @@ const TableRow = React.memo(({
           style={styles.tableInput}
         />
       </View>
-      <Text style={[styles.cell, { width: 100, textAlign: 'right', backgroundColor: COLORS.filterBg }]}>
+      <View style={[styles.cell, { width: 100, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
+        <TextInput
+          value={row.foodAllottedAmount.toString()}
+          onChangeText={(value) => onInputChange(index, 'foodAllottedAmount', value)}
+          keyboardType="numeric"
+          style={styles.tableInput}
+        />
+      </View>
+      <Text style={[styles.cell, { width: 100, textAlign: 'center', paddingVertical: 8, backgroundColor: COLORS.filterBg, borderRightWidth: 1, borderRightColor: COLORS.border }]}>
         ₹{row.foodTotal ? row.foodTotal.toLocaleString('en-IN') : '0'}
       </Text>
       
-      <Text style={[styles.cell, { width: 100, textAlign: 'right', fontWeight: 'bold', color: COLORS.primary }]}>
+      <Text style={[styles.cell, { width: 100, textAlign: 'right', paddingVertical: 8, fontWeight: 'bold', color: COLORS.primary }]}>
         ₹{row.totalAmount ? row.totalAmount.toLocaleString('en-IN') : '0'}
       </Text>
     </View>
@@ -219,11 +225,15 @@ const HolidaysAllowanceScreen = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [tableData, setTableData] = useState<AllowanceRow[]>([]);
   const [locations, setLocations] = useState<string[]>([]);
+  const [divisions, setDivisions] = useState<string[]>([]);
   
   // Filter states
   const [selectedLocation, setSelectedLocation] = useState('');
+  const [selectedDivision, setSelectedDivision] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showFilterModal, setShowFilterModal] = useState(false);
   
   // Popup state
   const [popupVisible, setPopupVisible] = useState(false);
@@ -274,8 +284,10 @@ const HolidaysAllowanceScreen = () => {
     try {
       const response = await employeeAPI.getAllEmployees();
       const emps = response.data || [];
-      const locs = [...new Set(emps.map((e: any) => e.location).filter(Boolean))] as string[];
+      const locs = ([...new Set(emps.map((e: any) => e.location).filter(Boolean))] as string[]).sort((a, b) => a.localeCompare(b));
       setLocations(locs);
+      const divs = ([...new Set(emps.map((e: any) => e.division).filter(Boolean))] as string[]).sort((a, b) => a.localeCompare(b));
+      setDivisions(divs);
     } catch (error) {
       console.error('Error fetching employees:', error);
     }
@@ -306,6 +318,14 @@ const HolidaysAllowanceScreen = () => {
         filteredEmps = filteredEmps.filter((e: any) => e.location === selectedLocation);
       }
 
+      // Sort employees ascending by employeeId
+      filteredEmps = [...filteredEmps].sort((a: any, b: any) =>
+        String(a.employeeId || '').localeCompare(String(b.employeeId || ''), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      );
+
       // Fetch saved holiday allowances
       let savedRecords: SavedAllowance[] = [];
       try {
@@ -316,7 +336,7 @@ const HolidaysAllowanceScreen = () => {
         if (selectedLocation) {
           params.location = selectedLocation;
         }
-        const savedRes = await holidayAllowanceAPI.getSummary(params);
+        const savedRes = await holidayAllowanceAPI.list(params);
         if (savedRes && savedRes.data && savedRes.data.success) {
           savedRecords = savedRes.data.data || [];
         } else if (savedRes && savedRes.data && Array.isArray(savedRes.data)) {
@@ -364,11 +384,11 @@ const HolidaysAllowanceScreen = () => {
           sNo: index + 1,
           employeeId: emp.employeeId,
           employeeName: emp.name || emp.employeename || '',
-          division: emp.division || payroll?.division || '-',
+          division: saved?.division || emp.division || payroll?.division || '-',
           location: payroll?.location || emp.location || '-',
-          bankName: payroll?.bankName || emp.bankName || emp.bankDetails?.bankName || '-',
-          ifscCode: payroll?.ifscCode || emp.ifscCode || emp.bankDetails?.ifscCode || '-',
-          accountNumber: payroll?.accountNumber || emp.bankAccount || emp.bankDetails?.accountNumber || '-',
+          bankName: saved?.bankName || emp.bankName || payroll?.bankName || emp.bankDetails?.bankName || '-',
+          ifscCode: saved?.ifsc || saved?.ifscCode || emp.ifsc || emp.ifscCode || emp.bankDetails?.ifsc || emp.bankDetails?.ifscCode || payroll?.ifscCode || payroll?.ifsc || '-',
+          accountNumber: saved?.accountNumber || emp.bankAccount || payroll?.accountNumber || emp.bankDetails?.accountNumber || '-',
           grossSalary: saved?.grossSalary ?? gross,
           holidayDays,
           perDayAmount,
@@ -475,6 +495,7 @@ const HolidaysAllowanceScreen = () => {
         allowances: tableData.map(row => ({
           employeeId: row.employeeId,
           employeeName: row.employeeName,
+          division: row.division,
           location: row.location,
           accountNumber: row.accountNumber,
           grossSalary: row.grossSalary,
@@ -569,6 +590,21 @@ const HolidaysAllowanceScreen = () => {
   const totalFoodAmount = tableData.reduce((sum, row) => sum + (row.foodTotal || 0), 0);
   const totalAmount = tableData.reduce((sum, row) => sum + (row.totalAmount || 0), 0);
 
+  const selectedMonthLabel = months.find(m => m.value === selectedMonth)?.label || '';
+  const filteredTableData = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tableData
+      .map((row, origIdx) => ({ ...row, _origIndex: origIdx }))
+      .filter(row => {
+        if (selectedDivision && row.division !== selectedDivision) return false;
+        if (!q) return true;
+        return (
+          (row.employeeId || '').toLowerCase().includes(q) ||
+          (row.employeeName || '').toLowerCase().includes(q)
+        );
+      });
+  }, [tableData, searchQuery, selectedDivision]);
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
@@ -578,118 +614,98 @@ const HolidaysAllowanceScreen = () => {
         showBack={true}
       />
 
-      <View style={[styles.scrollView, styles.contentContainer, { paddingBottom: 0, paddingHorizontal: 16 }]}>
+      <View style={[styles.scrollView, styles.contentContainer, { paddingTop: 12, paddingBottom: 0, paddingHorizontal: 14 }]}>
 
-        {/* Controls Section */}
-        <View style={styles.controlsCard}>
-          {/* Location Picker */}
-          <View style={styles.pickerContainer}>
-            <View style={styles.pickerIcon}>
-              <Icon name="location-on" size={20} color={COLORS.darkBlue} />
-            </View>
-            <View style={styles.pickerWrapper}>
-              <Picker
-                selectedValue={selectedLocation}
-                onValueChange={(value: string) => setSelectedLocation(value)}
-                style={styles.picker}
-                dropdownIconColor={COLORS.primary}
-              >
-                <Picker.Item label="Select Location" value="" color={COLORS.gray} style={{ backgroundColor: COLORS.white }} />
-                {locations.map(loc => (
-                  <Picker.Item 
-                    key={loc} 
-                    label={loc} 
-                    value={loc} 
-                    color={COLORS.black}
-                    style={{ backgroundColor: COLORS.white }}
-                  />
-                ))}
-              </Picker>
-            </View>
+        {/* Compact Search & Filter Row */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 10 }}>
+            <Icon name="search" size={20} color={COLORS.gray} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search by ID or name"
+              placeholderTextColor={COLORS.gray}
+              style={{ flex: 1, height: 42, marginLeft: 8, fontSize: 13, color: COLORS.textPrimary }}
+            />
+            {searchQuery !== '' && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <Icon name="close" size={18} color={COLORS.gray} />
+              </TouchableOpacity>
+            )}
           </View>
 
-          {/* Month Picker */}
-          <View style={styles.pickerContainer}>
-            <View style={styles.pickerIcon}>
-              <Icon name="calendar-today" size={20} color={COLORS.darkBlue} />
-            </View>
-            <View style={styles.pickerWrapper}>
-              <Picker
-                selectedValue={selectedMonth}
-                onValueChange={(value: number) => setSelectedMonth(value)}
-                style={styles.picker}
-                dropdownIconColor={COLORS.primary}
-              >
-                {months.map(m => (
-                  <Picker.Item 
-                    key={m.value} 
-                    label={m.label} 
-                    value={m.value} 
-                    color={COLORS.black}
-                    style={{ backgroundColor: COLORS.white }}
-                  />
-                ))}
-              </Picker>
-            </View>
-          </View>
+          <TouchableOpacity
+            onPress={() => setShowFilterModal(true)}
+            style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, paddingHorizontal: 12, height: 42, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border }}
+          >
+            <Icon name="filter-list" size={20} color={COLORS.primary} />
+            <Text style={{ marginLeft: 6, fontSize: 13, fontWeight: '600', color: COLORS.textPrimary }}>Filter</Text>
+          </TouchableOpacity>
+        </View>
 
-          {/* Year Selector */}
-          <View style={styles.yearContainer}>
+        {/* Compact Active Filter Pill */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
+          <TouchableOpacity
+            onPress={() => setShowFilterModal(true)}
+            style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#EEF2FF', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, borderWidth: 1, borderColor: '#C7D2FE' }}
+          >
+            <Icon name="location-on" size={14} color="#4F46E5" />
+            <Text style={{ flexShrink: 1, fontSize: 11, fontWeight: '700', color: '#312E81', marginLeft: 4 }} numberOfLines={1}>
+              {selectedLocation || 'All Locations'}{selectedDivision ? ` • ${selectedDivision}` : ''} • {selectedMonthLabel} {selectedYear}
+            </Text>
+          </TouchableOpacity>
+          {(selectedLocation !== '' || selectedDivision !== '' || searchQuery !== '') && (
             <TouchableOpacity
-              onPress={() => setSelectedYear(selectedYear - 1)}
-              style={styles.yearButton}
+              onPress={() => {
+                setSelectedLocation('');
+                setSelectedDivision('');
+                setSearchQuery('');
+              }}
             >
-              <Icon name="chevron-left" size={20} color={COLORS.darkBlue} />
+              <Text style={{ fontSize: 12, fontWeight: '600', color: COLORS.red }}>Clear</Text>
             </TouchableOpacity>
-            <Text style={styles.yearText}>{selectedYear}</Text>
-            <TouchableOpacity
-              onPress={() => setSelectedYear(selectedYear + 1)}
-              style={styles.yearButton}
-            >
-              <Icon name="chevron-right" size={20} color={COLORS.darkBlue} />
-            </TouchableOpacity>
-          </View>
+          )}
+        </View>
 
-          {/* Action Buttons */}
-          <View style={styles.actionButtons}>
-            <TouchableOpacity
-              onPress={loadData}
-              disabled={loading}
-              style={[styles.actionButton, styles.loadButton]}
-            >
-              {loading ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
-              ) : (
-                <>
-                  <Icon name="refresh" size={16} color={COLORS.white} />
-                  <Text style={styles.actionButtonText}>Load Employees</Text>
-                </>
-              )}
-            </TouchableOpacity>
+        {/* Action Buttons Row */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+          <TouchableOpacity
+            onPress={loadData}
+            disabled={loading}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 }}
+          >
+            {loading ? (
+              <ActivityIndicator size="small" color={COLORS.white} />
+            ) : (
+              <>
+                <Icon name="refresh" size={15} color={COLORS.white} />
+                <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '600', marginLeft: 4 }}>Load</Text>
+              </>
+            )}
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={saveData}
-              disabled={loading || tableData.length === 0}
-              style={[styles.actionButton, styles.saveButton, (loading || tableData.length === 0) && styles.disabledButton]}
-            >
-              <Icon name="save" size={16} color={COLORS.white} />
-              <Text style={styles.actionButtonText}>Save Data</Text>
-            </TouchableOpacity>
+          <TouchableOpacity
+            onPress={saveData}
+            disabled={loading || tableData.length === 0}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.green, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, opacity: (loading || tableData.length === 0) ? 0.5 : 1 }}
+          >
+            <Icon name="save" size={15} color={COLORS.white} />
+            <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '600', marginLeft: 4 }}>Save</Text>
+          </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={handleViewSummary}
-              style={[styles.actionButton, styles.summaryButton]}
-            >
-              <Icon name="assessment" size={16} color={COLORS.white} />
-              <Text style={styles.actionButtonText}>View Summary</Text>
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity
+            onPress={handleViewSummary}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.blue, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8 }}
+          >
+            <Icon name="assessment" size={15} color={COLORS.white} />
+            <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '600', marginLeft: 4 }}>Summary</Text>
+          </TouchableOpacity>
         </View>
 
 
 
         {/* Table Section */}
-        <View style={[styles.tableContainer, { flex: 1, marginBottom: 80 }]}>
+        <View style={[styles.tableContainer, { flex: 1, marginBottom: 12 }]}>
           {loading ? (
             <View style={styles.loaderContainer}>
               <ActivityIndicator size="large" color={COLORS.primary} />
@@ -706,44 +722,113 @@ const HolidaysAllowanceScreen = () => {
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={true}>
               <View>
-                {/* Table Header */}
+                {/* 2-Tier Grouped Table Header */}
                 <View style={styles.tableHeader}>
-                  <Text style={[styles.headerCell, { width: 50 }]}>S.NO</Text>
-                  <Text style={[styles.headerCell, { width: 100 }]}>EMP ID</Text>
-                  <Text style={[styles.headerCell, { width: 150 }]}>EMPLOYEE NAME</Text>
-                  <Text style={[styles.headerCell, { width: 100 }]}>DIVISION</Text>
-                  <Text style={[styles.headerCell, { width: 100 }]}>LOCATION</Text>
-                  <Text style={[styles.headerCell, { width: 120 }]}>BANK NAME</Text>
-                  <Text style={[styles.headerCell, { width: 100 }]}>IFSC</Text>
-                  <Text style={[styles.headerCell, { width: 120 }]}>ACCOUNT NO</Text>
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'right' }]}>GROSS SALARY</Text>
-                  
-                  {/* Holiday Working Header */}
-                  <Text style={[styles.headerCell, { width: 80, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>H.Days</Text>
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>Per Day</Text>
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>H.Total</Text>
-                  
-                  {/* Shift Allowance Header */}
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>S.Amt</Text>
-                  <Text style={[styles.headerCell, { width: 80, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>S.Days</Text>
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>S.Total</Text>
+                  {[
+                    { label: 'S.NO', width: 50, align: 'center' as const },
+                    { label: 'EMPLOYEE ID', width: 100, align: 'left' as const },
+                    { label: 'EMPLOYEE NAME', width: 150, align: 'left' as const },
+                    { label: 'DIVISION', width: 100, align: 'left' as const },
+                    { label: 'LOCATION', width: 100, align: 'left' as const },
+                    { label: 'BANK NAME', width: 120, align: 'left' as const },
+                    { label: 'IFSC', width: 100, align: 'left' as const },
+                    { label: 'ACCOUNT NUMBER', width: 120, align: 'left' as const },
+                    { label: 'GROSS SALARY', width: 100, align: 'right' as const },
+                  ].map((col, idx) => (
+                    <View
+                      key={idx}
+                      style={{
+                        width: col.width,
+                        justifyContent: 'center',
+                        paddingHorizontal: 6,
+                        paddingVertical: 10,
+                        borderRightWidth: 1,
+                        borderRightColor: '#2E3461',
+                      }}
+                    >
+                      <Text style={[styles.headerCell, { paddingHorizontal: 0, textAlign: col.align }]}>
+                        {col.label}
+                      </Text>
+                    </View>
+                  ))}
 
-                  {/* Food Allowance Header */}
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>F.Amt</Text>
-                  <Text style={[styles.headerCell, { width: 80, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>F.Days</Text>
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'center', backgroundColor: COLORS.darkBlue }]}>F.Total</Text>
-                  
-                  <Text style={[styles.headerCell, { width: 100, textAlign: 'right' }]}>Total Amt</Text>
+                  {[
+                    {
+                      group: 'HOLIDAY WORKING',
+                      subs: [
+                        { label: 'NO. OF DAYS', width: 80 },
+                        { label: 'PER DAY AMOUNT', width: 100 },
+                        { label: 'TOTAL', width: 100 },
+                      ],
+                    },
+                    {
+                      group: 'SHIFT ALLOWANCE',
+                      subs: [
+                        { label: 'ALLOTTED AMOUNT', width: 100 },
+                        { label: 'NO. OF DAYS', width: 80 },
+                        { label: 'TOTAL', width: 100 },
+                      ],
+                    },
+                    {
+                      group: 'FOOD ALLOWANCE',
+                      subs: [
+                        { label: 'NO. OF DAYS', width: 80 },
+                        { label: 'ALLOTTED AMOUNT', width: 100 },
+                        { label: 'TOTAL', width: 100 },
+                      ],
+                    },
+                  ].map((grp, gIdx) => (
+                    <View key={gIdx} style={{ width: 280, backgroundColor: '#1E2050', borderRightWidth: 1, borderRightColor: '#2E3461' }}>
+                      <View style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: '#2E3461', alignItems: 'center' }}>
+                        <Text style={[styles.headerCell, { paddingHorizontal: 0, textAlign: 'center', fontWeight: '700' }]}>
+                          {grp.group}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'stretch', minHeight: 44 }}>
+                        {grp.subs.map((sub, sIdx) => (
+                          <View
+                            key={sIdx}
+                            style={{
+                              width: sub.width,
+                              paddingVertical: 6,
+                              paddingHorizontal: 4,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                              borderRightWidth: sIdx < grp.subs.length - 1 ? 1 : 0,
+                              borderRightColor: '#2E3461',
+                            }}
+                          >
+                            <Text style={[styles.headerCell, { paddingHorizontal: 0, textAlign: 'center', fontSize: 10 }]}>
+                              {sub.label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  ))}
+
+                  <View
+                    style={{
+                      width: 100,
+                      justifyContent: 'center',
+                      paddingHorizontal: 6,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <Text style={[styles.headerCell, { paddingHorizontal: 0, textAlign: 'right' }]}>
+                      TOTAL AMOUNT
+                    </Text>
+                  </View>
                 </View>
 
                 {/* Table Body */}
                 <FlatList
-                  data={tableData}
+                  data={filteredTableData}
                   keyExtractor={(item) => item.id}
-                  renderItem={({ item, index }) => (
+                  renderItem={({ item }) => (
                     <TableRow 
                       row={item}
-                      index={index}
+                      index={item._origIndex}
                       onInputChange={handleInputChange}
                     />
                   )}
@@ -771,6 +856,122 @@ const HolidaysAllowanceScreen = () => {
         companyName="CALDIM ENGINEERING PVT LTD"
         marqueeText="Holiday Allowance • Employee Benefits • "
       />
+
+      {/* Filter Modal */}
+      <Modal
+        visible={showFilterModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShowFilterModal(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: COLORS.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '80%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, borderBottomWidth: 1, borderBottomColor: COLORS.border, paddingBottom: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Icon name="filter-list" size={22} color={COLORS.primary} />
+                <Text style={{ fontSize: 17, fontWeight: '700', color: COLORS.textPrimary, marginLeft: 8 }}>Filter Holiday Allowance</Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowFilterModal(false)}>
+                <Icon name="close" size={22} color={COLORS.gray} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Location Picker */}
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 6 }}>Location</Text>
+                <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.filterBg }}>
+                  <Picker
+                    selectedValue={selectedLocation}
+                    onValueChange={(value: string) => setSelectedLocation(value)}
+                    style={{ height: 50, color: COLORS.textPrimary }}
+                    dropdownIconColor={COLORS.primary}
+                  >
+                    <Picker.Item label="All Locations" value="" color={COLORS.gray} />
+                    {locations.map(loc => (
+                      <Picker.Item key={loc} label={loc} value={loc} color={COLORS.black} />
+                    ))}
+                  </Picker>
+                </View>
+              </View>
+
+              {/* Division Picker */}
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 6 }}>Division</Text>
+                <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.filterBg }}>
+                  <Picker
+                    selectedValue={selectedDivision}
+                    onValueChange={(value: string) => setSelectedDivision(value)}
+                    style={{ height: 50, color: COLORS.textPrimary }}
+                    dropdownIconColor={COLORS.primary}
+                  >
+                    <Picker.Item label="All Divisions" value="" color={COLORS.gray} />
+                    {divisions.map(div => (
+                      <Picker.Item key={div} label={div} value={div} color={COLORS.black} />
+                    ))}
+                  </Picker>
+                </View>
+              </View>
+
+              {/* Month Picker */}
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 6 }}>Month</Text>
+                <View style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 8, backgroundColor: COLORS.filterBg }}>
+                  <Picker
+                    selectedValue={selectedMonth}
+                    onValueChange={(value: number) => setSelectedMonth(value)}
+                    style={{ height: 50, color: COLORS.textPrimary }}
+                    dropdownIconColor={COLORS.primary}
+                  >
+                    {months.map(m => (
+                      <Picker.Item key={m.value} label={m.label} value={m.value} color={COLORS.black} />
+                    ))}
+                  </Picker>
+                </View>
+              </View>
+
+              {/* Year Selector */}
+              <View style={{ marginBottom: 20 }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: COLORS.textSecondary, marginBottom: 6 }}>Year</Text>
+                <View style={[styles.yearContainer, { backgroundColor: COLORS.filterBg }]}>
+                  <TouchableOpacity onPress={() => setSelectedYear(selectedYear - 1)} style={styles.yearButton}>
+                    <Icon name="chevron-left" size={22} color={COLORS.darkBlue} />
+                  </TouchableOpacity>
+                  <Text style={styles.yearText}>{selectedYear}</Text>
+                  <TouchableOpacity onPress={() => setSelectedYear(selectedYear + 1)} style={styles.yearButton}>
+                    <Icon name="chevron-right" size={22} color={COLORS.darkBlue} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 }}>
+                <TouchableOpacity
+                  style={{ flex: 1, paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: COLORS.border, marginRight: 8, alignItems: 'center' }}
+                  onPress={() => {
+                    setSelectedLocation('');
+                    setSelectedDivision('');
+                    setSelectedMonth(new Date().getMonth() + 1);
+                    setSelectedYear(new Date().getFullYear());
+                  }}
+                >
+                  <Text style={{ color: COLORS.textPrimary, fontWeight: '600', fontSize: 14 }}>Clear</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ flex: 1, paddingVertical: 12, borderRadius: 8, backgroundColor: COLORS.primary, marginLeft: 8, alignItems: 'center' }}
+                  onPress={() => {
+                    setShowFilterModal(false);
+                    if (selectedLocation || tableData.length === 0) {
+                      loadData();
+                    }
+                  }}
+                >
+                  <Text style={{ color: COLORS.white, fontWeight: '600', fontSize: 14 }}>Apply</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Popup Modal */}
       {renderPopup()}
@@ -913,8 +1114,8 @@ const styles = StyleSheet.create({
   tableHeader: {
     flexDirection: 'row',
     backgroundColor: COLORS.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
   },
   headerCell: {
     color: COLORS.white,
@@ -924,8 +1125,10 @@ const styles = StyleSheet.create({
   },
   tableRow: {
     flexDirection: 'row',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    alignItems: 'stretch',
+    minHeight: 52,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -935,18 +1138,25 @@ const styles = StyleSheet.create({
   cell: {
     fontSize: 12,
     color: COLORS.textPrimary,
+    justifyContent: 'center',
     paddingHorizontal: 6,
-    paddingVertical: 4,
+    paddingVertical: 8,
+    textAlignVertical: 'center',
+    borderRightWidth: 1,
+    borderRightColor: COLORS.border,
   },
   tableInput: {
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 4,
-    padding: 6,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
     fontSize: 12,
     textAlign: 'center',
+    textAlignVertical: 'center',
+    color: COLORS.textPrimary,
     backgroundColor: COLORS.white,
-    minHeight: 36,
+    height: 36,
   },
   popupOverlay: {
     flex: 1,

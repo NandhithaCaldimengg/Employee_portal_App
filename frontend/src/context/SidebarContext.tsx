@@ -131,7 +131,7 @@ const employeeModulesList = [
   'Performance Management',
   'Self Appraisal',
   'Leave Applications',
-  'Policy Portal',
+  'Caldim Policies',
   'Salary Slips',
   'Employee Exit Form',
   'Unified Hub Calendar',
@@ -472,9 +472,9 @@ const sidebarModulesData: Module[] = [
     order: 11
   },
   
-  // 12. Policy Portal
+  // 12. Caldim Policies
   { 
-    name: 'Policy Portal', 
+    name: 'Caldim Policies', 
     description: 'Company rules & documents', 
     screen: 'PolicyPortal', 
     icon: 'file-document', 

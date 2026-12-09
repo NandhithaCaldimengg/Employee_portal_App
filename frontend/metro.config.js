@@ -8,7 +8,7 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
  */
 const config = {
   resolver: {
-    sourceExts: ['js', 'jsx', 'json', 'ts', 'tsx', 'cjs', 'mjs'],
+    sourceExts: ['tsx', 'ts', 'jsx', 'js', 'json', 'cjs', 'mjs'],
   },
 };
 

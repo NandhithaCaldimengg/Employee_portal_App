@@ -8,7 +8,7 @@ const os = require("os");
 const connectDB = require("./config/database");
 const Attendance = require("./models/Attendance");
 const crypto = require("crypto");
-const { v4: uuidv4 } = require("uuid");
+const uuidv4 = () => crypto.randomUUID();
 const https = require("https");
 const http = require("http");
 const axios = require("axios");
